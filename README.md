@@ -15,7 +15,7 @@ A lightweight AI PPT workstation — runs locally and generates editable `.pptx`
 - 📄 **Document import**: Word / Markdown / PDF / URL → PPT.
 - 💾 **Local storage**: project data is stored locally for privacy.
 - 🗂️ **Project backup**: export / import a project as JSON for migration and recovery.
-- 🔌 **Multi-model support**: OpenAI / Claude / Qwen / Zhipu GLM.
+- 🔌 **Multi-model support**: built-in on-device model + DeepSeek preset; plug in any OpenAI-compatible service through a custom provider.
 - 🌐 **Multilingual**: switch between Chinese and English instantly; the preference is persisted.
 - 🌙 **Dark mode**: light / dark / follow system.
 
@@ -53,9 +53,11 @@ The app integrates the Tauri updater (Settings → General → About & Updates; 
 
 After publishing, the update endpoint is `https://github.com/logic-cn/ppt-agent/releases/latest/download/latest.json`; when its `version` is higher than the installed version, clients detect an update.
 
-> **Release status (2026-11-10)**: v0.1.0 and v0.1.1 are both published, with macOS arm64 / x86_64, Linux deb / AppImage and Windows NSIS / MSI artifacts, updater signatures and `latest.json`. The 26 commits landed after v0.1.1 (accessibility, interaction dead-ends, import robustness, security hardening, inspector consistency) are not part of any release artifact yet and need the next version. Windows installers are not code-signed, so SmartScreen may warn. Installer launch on Windows/Linux still needs manual verification.
+> **Release status (2026-11-10)**: v0.1.0, v0.1.1 and v0.1.2 are all published, each with macOS arm64 / x86_64, Linux deb / AppImage and Windows NSIS / MSI artifacts, updater signatures and `latest.json`. v0.1.2 is the security-and-robustness batch that landed after v0.1.1 (data-directory boundary checks, per-hop SSRF protection on HTTP requests, cancellable model downloads, inference watchdog, import hardening, inspector/undo/presentation fixes). **Known risks**: Windows installers are not code-signed, so SmartScreen may warn on install; the installer launch path on Windows and Linux is still awaiting manual verification.
 
 > **⚠️ The repository must stay public**: `plugins.updater.endpoints` points at a public GitHub download URL that is requested **without any credentials**. If the repository is private, `latest.json` and every update bundle return 404 and auto-update silently breaks (this is exactly why v0.1.0 and early v0.1.1 failed). If it ever has to go private again, first move `latest.json` and the update bundles to a public mirror and update `endpoints` accordingly — otherwise also remove the "Check for updates" entry point.
+
+> **Health check**: `.github/workflows/updater-health.yml` runs daily and verifies that `latest.json` can still be fetched anonymously; it raises an alert when that check fails.
 
 Local signed build:
 
@@ -77,14 +79,23 @@ pnpm tauri:build
 
 ## Configuration
 
-**No configuration is required by default**: the app includes an on-device small model (see "Built-in on-device model" below); it downloads the model automatically on first generation and works offline. To use a stronger cloud model, enter an LLM API key in Settings:
+**No configuration is required by default**: the app includes an on-device small model (see "Built-in on-device model" below); it downloads the model automatically on first generation and works offline.
 
-| Provider | Base URL | Model |
-| --- | --- | --- |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4o` |
-| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-4-20250514` |
-| Qwen | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-max` |
-| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` |
+To use a cloud model, open Settings → Model. Two built-in presets ship with the app:
+
+| Preset | Base URL | Model | API key |
+| --- | --- | --- | --- |
+| Local model (built-in) | — (in-process llama.cpp) | `minicpm5-2b` | not required |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | required |
+
+Any other provider can be added as a **custom provider** (Settings → Model → "Add custom model"): it must speak the OpenAI-compatible `POST {baseUrl}/chat/completions` protocol with a `Bearer` API key. Reference endpoints for common services:
+
+| Service | Base URL | Example model | Notes |
+| --- | --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o` | works as-is |
+| Qwen (DashScope) | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-max` | use the `compatible-mode` path |
+| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` | works as-is |
+| Anthropic Claude | — | — | **not** directly supported: the app only speaks the OpenAI-compatible protocol, so Claude has to go through an OpenAI-compatible gateway and you enter that gateway's base URL |
 
 ## Built-in on-device model
 

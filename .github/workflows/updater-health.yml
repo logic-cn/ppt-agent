@@ -1,0 +1,181 @@
+name: Updater health
+
+# 「仓库必须保持公开」的技术守卫（R-01）
+#
+# 为什么需要它：src-tauri/tauri.conf.json 的 plugins.updater.endpoints 指向
+#   https://github.com/logic-cn/ppt-agent/releases/latest/download/latest.json
+# 这是一个**不带任何凭据**的公开下载地址。仓库一旦转私有（或因任何原因失去匿名可访问性），
+# 该地址立刻 404，所有已安装客户端的自动更新会静默失效——客户端拿不到 latest.json
+# 就只会认为「已是最新版本」，不会报错。v0.1.0 真实发生过一次，事后才发现。
+#
+# 此前这条约束只写在 README 的一个警告块里，靠人记得。本工作流把它变成每日技术巡检：
+# 匿名请求真实端点，非 200 或内容不合法即失败（失败会触发 GitHub 的 Actions 失败通知）。
+
+on:
+  schedule:
+    # 每天 UTC 02:10（北京时间 10:10）跑一次。避开 GitHub 整点调度高峰。
+    - cron: "10 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updater-health
+  cancel-in-progress: false
+
+env:
+  # 与 tauri.conf.json 的 plugins.updater.endpoints 保持一致。改端点时两处都要改。
+  UPDATER_ENDPOINT: https://github.com/logic-cn/ppt-agent/releases/latest/download/latest.json
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch latest.json anonymously
+        run: |
+          set -u
+          # 必须带 -L：该端点先返回 302 跳到 releases/download/<tag>/latest.json，
+          # 不带 -L 时 curl 会把重定向响应体（空）写进文件并以 0 退出，
+          # 守卫就会永远「绿」而实际什么也没验证到。
+          # 必须带 -f：让 404 / 403 以非 0 退出码暴露，而不是写一个错误页。
+          # 末尾再断言文件非空，作为「将来有人误删 -L 也不会静默失守」的二次防线。
+          #
+          # 重试 3 次吸收 GitHub 侧瞬时 5xx / 网络抖动，避免误报。
+          # 仓库转私有导致的 404 是确定性的，重试只是多花 40 秒。
+          for attempt in 1 2 3; do
+            echo "第 ${attempt} 次尝试匿名 GET ${UPDATER_ENDPOINT}"
+            rm -f latest.json
+            if curl -fsSL --max-time 30 -o latest.json "${UPDATER_ENDPOINT}"; then
+              size=$(wc -c < latest.json | tr -d ' ')
+              if [ "${size:-0}" -gt 0 ]; then
+                echo "请求成功，收到 ${size} 字节"
+                exit 0
+              fi
+              echo "请求返回 0 字节（可能未跟随重定向），视为失败"
+            else
+              echo "curl 退出码 $?"
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              sleep 20
+            fi
+          done
+
+          # 失败时补一次带状态码的诊断请求，把 404 / 403 / 5xx 区分开
+          echo "---- 诊断 ----"
+          code=$(curl -sSL --max-time 30 -o /dev/null -w '%{http_code}' "${UPDATER_ENDPOINT}" || echo "000")
+          echo "HTTP 状态码: ${code}"
+          case "${code}" in
+            404)
+              echo "::error::updater 端点返回 404。最可能的原因：仓库被转为私有，或 latest release 未发布（仍是 draft），或 latest.json 资产缺失。"
+              echo "已安装客户端会因此静默停止接收更新。请确认仓库可见性为 public，并检查最新 release 是否为已发布状态。"
+              ;;
+            403)
+              echo "::error::updater 端点返回 403。可能是匿名访问被限制或触发限流。"
+              ;;
+            000)
+              echo "::error::无法连接 github.com，可能是网络或 runner 侧问题，非仓库配置问题。"
+              ;;
+            *)
+              echo "::error::updater 端点请求失败，HTTP 状态码 ${code}。"
+              ;;
+          esac
+          exit 1
+
+      - name: Validate latest.json shape
+        run: |
+          set -u
+          node -e '
+          const fs = require("node:fs");
+
+          let data;
+          try {
+            data = JSON.parse(fs.readFileSync("latest.json", "utf8"));
+          } catch (error) {
+            console.error("::error::latest.json 无法解析为 JSON：" + error.message);
+            process.exit(1);
+          }
+
+          if (typeof data.version !== "string" || data.version.length === 0) {
+            console.error("::error::latest.json 缺少 version 字段，客户端无法判断是否有更新。");
+            process.exit(1);
+          }
+
+          const platforms = data.platforms ?? {};
+          const keys = Object.keys(platforms);
+          if (keys.length === 0) {
+            console.error("::error::latest.json 的 platforms 为空，客户端在本平台找不到更新包。");
+            process.exit(1);
+          }
+
+          for (const key of keys) {
+            const entry = platforms[key];
+            if (!entry || typeof entry.url !== "string" || typeof entry.signature !== "string") {
+              console.error(
+                "::error::平台 " + key + " 缺少 url 或 signature，客户端会验证失败。"
+              );
+              process.exit(1);
+            }
+          }
+
+          console.log("version: " + data.version);
+          console.log("pub_date: " + (data.pub_date ?? "(missing)"));
+          console.log("platforms (" + keys.length + "): " + keys.join(", "));
+          console.log("latest.json 结构校验通过。");
+
+          // 覆盖度只告警不失败：线上已发布的旧版本可能平台数少于当前矩阵，
+          // 那是历史状态，不该让每日巡检长期红灯（真正的覆盖度守卫在 release.yml 的 verify job）。
+          const expected = [
+            "darwin-aarch64",
+            "darwin-x86_64",
+            "linux-x86_64",
+            "windows-x86_64",
+          ];
+          const missing = expected.filter((key) => !keys.includes(key));
+          if (missing.length > 0) {
+            console.log(
+              "::warning::当前 latest.json 缺少这些主平台键：" + missing.join(", ") +
+                "。若这是刚发布的新版本，说明发布流程有问题。"
+            );
+          }
+          '
+
+      - name: Verify update bundles are anonymously downloadable
+        run: |
+          set -u
+          node -e '
+          const fs = require("node:fs");
+          const { execFileSync } = require("node:child_process");
+
+          const data = JSON.parse(fs.readFileSync("latest.json", "utf8"));
+          // 只抽查当前 runner 平台（linux-x86_64），避免每日对全部 10 个资产做 HEAD 造成额外流量。
+          const key = "linux-x86_64";
+          const target = data.platforms[key] ?? data.platforms["linux-x86_64-appimage"];
+          if (!target) {
+            console.error("::error::latest.json 中没有 " + key + " 条目，无法抽查更新包可下载性。");
+            process.exit(1);
+          }
+          console.log("抽查 " + key + " -> " + target.url);
+
+          const code = execFileSync(
+            "curl",
+            ["-sSL", "--max-time", "60", "-o", "/dev/null", "-w", "%{http_code}", target.url],
+            { encoding: "utf8" }
+          ).trim();
+
+          if (code !== "200") {
+            console.error(
+              "::error::更新包无法匿名下载（HTTP " + code + "）：" + target.url +
+                "。latest.json 可达但资产不可达，客户端下载更新会失败。"
+            );
+            process.exit(1);
+          }
+          console.log("更新包匿名下载正常（HTTP 200）。");
+          '
+
+      - name: Report endpoint state
+        if: always()
+        run: |
+          echo "巡检目标：${UPDATER_ENDPOINT}"
+          echo "若本工作流变红：先确认仓库可见性仍为 public，再确认最新 release 已从 draft 发布。"

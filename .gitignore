@@ -14,9 +14,17 @@ src-tauri/gen/
 coverage/
 
 # updater 签名私钥与备份（禁止提交；公钥见 src-tauri/updater.key.pub 与 tauri.conf.json）
+#
+# 这里必须用 glob 而不是精确文件名：精确名白名单漏掉了 updater.key.bak2 /
+# .updater.key / updater.key.old 这类「备份时随手改名」的变体，而一条
+# git add -A 就会把私钥推进公开仓库——拿到私钥即可签发被所有客户端信任的
+# 更新包（公钥就公开在 tauri.conf.json 里）。
+# 保留 updater.key.pub（公钥本来就该公开）。
 src-tauri/updater.key
-src-tauri/updater.key.bak
-src-tauri/updater.key.password
+src-tauri/updater.key.*
+src-tauri/.updater.key
+src-tauri/.updater.key.*
+!src-tauri/updater.key.pub
 
 # 环境变量（禁止提交）
 .env

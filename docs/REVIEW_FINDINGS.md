@@ -101,7 +101,21 @@
 
 **修复**：`buildDeckSvgs` 逐页捕获错误：若某页失败，保留原 slide 的 `svg`（若有）并给 warning，继续其他页；全部失败才抛错。
 
-**状态**：✅ 已修复（`isolatePageFailures`，commit dac3cec）
+**状态**：✅ 已修复，但**曾长期未生效（死代码），2026-11-10 才真正接上生产路径**。
+
+- commit dac3cec 实现了隔离机制（`isolatePageFailures` + `onPageError`），但该 flag
+  **默认 false，且三个生产调用方全都没传**（chat-panel / PresetPickerDialog /
+  importer/pipeline），因此用户实际体验仍是「单页失败 → 整份 deck 中断」。
+  测试 `pipeline.test.ts` 一直覆盖着这条不可达分支，形成"测试绿、功能没上线"
+  的假象（详见 `docs/reviews/2026-11-10/05-testing.md` 的 T-2）。
+- 2026-11-10 修复：三个调用方统一传入 `isolatePageFailures: true` 并接
+  `onPageError`——聊天面板逐页 Toast（带页码），模板生成与文档导入合并成一条
+  汇总 Toast。同时把隔离实现从「裸逐页循环」改为「先跑完整三阶段管线，仅在
+  真失败时退化为逐页补齐」，避免接上 flag 后每次正常生成都失去 early gate
+  跨页一致性门与版式轮换。
+- 回归守护：`pipeline.test.ts` 新增 4 例锁定隔离语义（成功路径仍走三阶段管线、
+  失败页复用已生成页、取消仍抛 AbortError、旧 svg 保留），三个调用方各有测试
+  断言其确实传了 `true`。
 
 ---
 

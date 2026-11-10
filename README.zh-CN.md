@@ -15,7 +15,7 @@
 - 📄 **文档导入**：Word / Markdown / PDF / URL → PPT
 - 💾 **本地存储**：数据不出本地，隐私安全
 - 🗂️ **项目备份**：支持将项目导出 / 导入为 JSON，便于迁移与恢复
-- 🔌 **多模型支持**：OpenAI / Claude / 通义千问 / 智谱 GLM
+- 🔌 **多模型支持**：内置端侧小模型 + DeepSeek 预设；可通过自定义 Provider 接入任意 OpenAI 兼容服务
 - 🌐 **多语言**：中英文界面即时切换，偏好持久化
 - 🌙 **深色模式**：浅色 / 深色 / 跟随系统
 
@@ -53,9 +53,11 @@ pnpm tauri:build
 
 发布后，更新端点为 `https://github.com/logic-cn/ppt-agent/releases/latest/download/latest.json`；其中 `version` 高于当前安装版本时，用户端即可检测到更新。
 
-> **发布状态（2026-11-10）**：v0.1.0 与 v0.1.1 均已正式发布，包含 macOS arm64 / x86_64、Linux deb / AppImage、Windows NSIS / MSI 产物、updater 签名与 `latest.json`。v0.1.1 之后的 26 个提交（可访问性、交互死点、导入健壮性、安全硬化、检查器一致性等）尚未进入任何发布产物，需随下个版本发布。Windows 安装包未代码签名，SmartScreen 可能提示；Windows / Linux 的安装启动链路仍待人工验证。
+> **发布状态（2026-11-10）**：v0.1.0、v0.1.1 与 v0.1.2 均已正式发布，每个版本都包含 macOS arm64 / x86_64、Linux deb / AppImage、Windows NSIS / MSI 产物、updater 签名与 `latest.json`。v0.1.2 是 v0.1.1 之后的安全与健壮性批次（数据目录边界校验、HTTP 逐跳 SSRF 防护、模型下载可取消、推理看门狗、导入加固、检查器 / 撤销 / 放映修复）。**已知风险**：Windows 安装包未代码签名，安装时 SmartScreen 可能提示；Windows 与 Linux 的安装启动链路仍待人工验证。
 
 > **⚠️ 仓库必须保持公开**：`plugins.updater.endpoints` 指向 GitHub 的公开下载地址，该地址**不带任何凭据**请求。仓库若为私有，`latest.json` 与更新包一律返回 404，自动更新会静默失效（v0.1.0 与 v0.1.1 早期即因此失效过）。若将来必须转回私有，须先把 `latest.json` 与更新包迁到公开镜像并同步修改 `endpoints`，否则应同时下线「检查更新」入口。
+
+> **巡检**：`.github/workflows/updater-health.yml` 每日检查 `latest.json` 是否仍可匿名拉取，失败会告警。
 
 本地手动签名构建：
 
@@ -77,14 +79,23 @@ pnpm tauri:build
 
 ## 配置
 
-**默认无需任何配置**：应用内置端侧小模型（见下节「内置端侧小模型」），首次生成时自动下载模型即可离线使用。若要接入更强的云端大模型，前往设置页填写 LLM API Key：
+**默认无需任何配置**：应用内置端侧小模型（见下节「内置端侧小模型」），首次生成时自动下载模型即可离线使用。
 
-| Provider  | Base URL                                            | 模型                       |
-| --------- | --------------------------------------------------- | -------------------------- |
-| OpenAI    | `https://api.openai.com/v1`                         | `gpt-4o`                   |
-| Anthropic | `https://api.anthropic.com/v1`                      | `claude-sonnet-4-20250514` |
-| 通义千问  | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-max`                 |
-| 智谱 GLM  | `https://open.bigmodel.cn/api/paas/v4`              | `glm-4-plus`               |
+若要接入云端大模型，前往「设置 → 模型」：应用自带两个内置预设：
+
+| 预设 | Base URL | 模型 | API Key |
+| --- | --- | --- | --- |
+| 本地模型（内置） | —（进程内 llama.cpp） | `minicpm5-2b` | 不需要 |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | 需要 |
+
+其它厂商可通过**自定义 Provider** 接入（设置 → 模型 → 「添加自定义模型」）：只要求该服务兼容 OpenAI 的 `POST {baseUrl}/chat/completions` 协议、使用 `Bearer` 鉴权。以下为常见服务的参考地址：
+
+| 服务 | Base URL | 示例模型 | 说明 |
+| --- | --- | --- | --- |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o` | 可直接使用 |
+| 通义千问（DashScope） | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-max` | 必须用 `compatible-mode` 路径 |
+| 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` | 可直接使用 |
+| Anthropic Claude | — | — | **不支持直连**：应用只实现 OpenAI 兼容协议，需经 OpenAI 兼容网关中转，Base URL 填网关地址 |
 
 ## 内置端侧小模型
 

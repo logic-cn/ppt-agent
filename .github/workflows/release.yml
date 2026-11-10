@@ -132,3 +132,120 @@ jobs:
           updaterJsonPreferNsis: true
           retryAttempts: 1
           args: ${{ matrix.args }}
+
+  # 缺平台守卫（R-03）：矩阵里任一个 build job 失败，其它 job 仍会照常创建 draft 并上传
+  # latest.json，人工很容易只看「draft 里有 exe 有 latest.json」就点 Publish，
+  # 结果该平台的自动更新永久缺失且没有任何报错。
+  #
+  # 这里在 draft 上校验 latest.json 的 platforms 覆盖度。除了「build 失败」，
+  # 它同时能挡住 tauri-action 合并 latest.json 的竞态：每个 job 都是「读旧文件 → 追加自己
+  # 的平台 → 重新上传」，两个 job 几乎同时收尾时，后上传的一方可能覆盖掉先上传的平台。
+  verify:
+    needs: publish
+    # 用 always()：build 失败时更要跑，否则「失败」本身会把这条守卫也短路掉，
+    # 而那恰恰是最需要报出「缺哪些平台」的场景。
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # draft release 的资产需要写权限的 token 才能读取，沿用顶层 contents: write
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+      # 显式指定仓库：本 job 不 checkout 代码（不需要），而 gh CLI 在没有 .git 的目录里
+      # 无法推断 owner/repo，会直接报 "fatal: not a git repository"。
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Download latest.json from the draft release
+        run: |
+          set -u
+          for attempt in 1 2 3 4 5; do
+            rm -rf verify-out
+            if gh release download "${TAG}" --repo "${REPO}" --pattern latest.json --dir verify-out --clobber; then
+              echo "latest.json 下载成功（第 ${attempt} 次尝试）"
+              exit 0
+            fi
+            echo "第 ${attempt} 次下载 latest.json 失败，15 秒后重试…"
+            sleep 15
+          done
+          echo "::error::无法从 draft release ${TAG} 下载 latest.json：release 可能未创建，或所有构建都在上传前失败。"
+          exit 1
+
+      - name: Verify updater platform coverage
+        run: |
+          set -u
+          node -e '
+          const fs = require("node:fs");
+
+          // 期望覆盖的平台键，由上方 publish job 的矩阵推导：
+          //   macos-latest × (aarch64 / x86_64) → darwin-* 与其 -app 变体，共 4 个
+          //   ubuntu-22.04 --bundles deb,appimage → linux-x86_64 及其 -deb / -appimage 变体，共 3 个
+          //   windows-latest → windows-x86_64 及其 -nsis / -msi 变体，共 3 个
+          // 合计 10 个。矩阵调整（新增 target / bundle）时必须同步改这里。
+          const expected = [
+            "darwin-aarch64",
+            "darwin-aarch64-app",
+            "darwin-x86_64",
+            "darwin-x86_64-app",
+            "linux-x86_64",
+            "linux-x86_64-appimage",
+            "linux-x86_64-deb",
+            "windows-x86_64",
+            "windows-x86_64-msi",
+            "windows-x86_64-nsis",
+          ];
+
+          const path = "verify-out/latest.json";
+          let data;
+          try {
+            data = JSON.parse(fs.readFileSync(path, "utf8"));
+          } catch (error) {
+            console.error("::error::latest.json 无法解析：" + error.message);
+            process.exit(1);
+          }
+
+          const platforms = data.platforms ?? {};
+          const actual = Object.keys(platforms);
+          const missing = expected.filter((key) => !actual.includes(key));
+          const extra = actual.filter((key) => !expected.includes(key));
+
+          console.log("latest.json version: " + data.version);
+          console.log("platforms (" + actual.length + "): " + actual.join(", "));
+
+          if (extra.length > 0) {
+            // 多出来的平台不判失败：说明矩阵新增了 target 但本脚本的期望列表还没跟上，
+            // 此时所有「必须存在的平台」仍然齐全，客户端不会受影响，只提醒同步列表。
+            console.log(
+              "::warning::latest.json 出现未在期望列表中的平台键：" + extra.join(", ") +
+                "。如果这是新增的构建目标，请同步更新 .github/workflows/release.yml 的 verify 期望列表。"
+            );
+          }
+
+          // 只以「缺失」作为失败条件：多平台是加法，少平台才是会让客户端停止更新的问题。
+          if (missing.length > 0) {
+            console.error(
+              "::error::latest.json 平台覆盖不完整：期望 " + expected.length +
+                " 个，实际 " + actual.length + " 个"
+            );
+            console.error("缺失的平台：" + missing.join(", "));
+            console.error(
+              "这通常意味着某个平台的 build job 失败，或 tauri-action 合并 latest.json 时发生竞态覆盖。" +
+                "此时直接 Publish 会让该平台的客户端永久失去自动更新，请先修复并重跑发布。"
+            );
+            process.exit(1);
+          }
+
+          for (const key of expected) {
+            const entry = platforms[key];
+            if (!entry || !entry.url || !entry.signature) {
+              console.error(
+                "::error::平台 " + key + " 的 url / signature 缺失，更新包无法被客户端验证。"
+              );
+              process.exit(1);
+            }
+          }
+
+          console.log("平台覆盖校验通过：" + expected.length + " 个。");
+          '
+
