@@ -73,6 +73,7 @@ export const QUALITY_MESSAGE_KEYS: Record<string, TranslationKey> = {
   // ---- deck 级结构规则 ----
   "deck.missingCover": "quality.deck.missingCover",
   "deck.missingClosing": "quality.deck.missingClosing",
+  "deck.emptyTitle": "quality.deck.emptyTitle",
   "deck.duplicateTitle": "quality.deck.duplicateTitle",
   "deck.tooManyBullets": "quality.deck.tooManyBullets",
   "deck.emptyChart": "quality.deck.emptyChart",

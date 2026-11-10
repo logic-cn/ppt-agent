@@ -16,6 +16,7 @@ export function parseStoredDeck(raw: string): DeckParseResult {
     data: migrated,
     migrated: didMigrate,
     futureVersion,
+    version,
   } = migrateToCurrentDeck(parsed);
 
   if (futureVersion) {
@@ -23,6 +24,7 @@ export function parseStoredDeck(raw: string): DeckParseResult {
       success: false,
       error: `未知的 Deck 版本（高于当前版本 ${CURRENT_DECK_VERSION}），请升级应用后再打开`,
       futureVersion: true,
+      futureVersionNumber: version,
     };
   }
 

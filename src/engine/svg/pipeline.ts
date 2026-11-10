@@ -30,7 +30,12 @@ export interface BuildDeckSvgsOptions {
   /**
    * 单页失败是否隔离：为 true 时某页生成失败不会中断整份 deck，
    * 已有 slide 的 svg 会被保留（新页则以空 svg 占位），失败信息通过 onPageError 回传。
-   * 默认 false（保持原行为：任一页失败即整体失败）。
+   *
+   * 生产路径（chat-panel / PresetPickerDialog / importer）**一律传 true**——
+   * 用户不该因为某一页超时/token 耗尽就丢掉整份 deck。
+   * 实现上仍先跑完整三阶段管线（early gate + 版式轮换），仅在真失败时
+   * 退化为逐页补齐，因此开启它不会牺牲生成质量。
+   * 默认 false 仅为保持该函数的通用性（测试与脚本可显式关掉）。
    */
   isolatePageFailures?: boolean;
   /** isolatePageFailures 时逐页失败回调：pageIndex、错误信息、是否保留了旧 svg */
@@ -78,31 +83,71 @@ export async function buildDeckSvgsDetailed(
   let pages: SvgPage[] = [];
   let failedPages: number[] = [];
   if (options.isolatePageFailures) {
-    // 单页失败隔离：逐页独立生成，失败页保留旧 svg（或空占位），不中断整份 deck
+    // 单页失败隔离（P0-7）：某页失败不中断整份 deck。
+    //
+    // 实现要点：先完整跑一遍三阶段管线（early gate 跨页一致性门 + 连续正文页
+    // 版式轮换），正常的「全部成功」路径与不隔离时**行为完全一致**，不牺牲
+    // 任何生成质量特性。只有当管线抛出非取消错误时，才退化为逐页补齐：
+    //   - 已通过 onPageReady 收集到的页直接复用（不重复消耗 token）
+    //   - 未完成的页逐页独立生成，失败页记录到 failedPages 并继续下一页
+    // 这样既拿到了隔离的稳健性，又不会因为默认开启而让每次正常生成都丢掉
+    // early gate 与版式轮换（pipeline 曾用「裸逐页循环」实现隔离，
+    // 那样一旦接到生产路径就会让所有生成永久失去这两项质量能力）。
     const total = plan.length;
     const signal = options.signal;
-    for (let i = 0; i < total; i++) {
-      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      try {
-        const { generateSlideSvg } = await import("./executor");
-        const svg = await generateSlideSvg({
-          specLock: spec,
-          plan: plan[i],
-          pageIndex: i,
-          totalPages: total,
-          signal,
-        });
-        pages.push({ index: i, role: plan[i].role, svg });
-        options.onPageReady?.(i, svg);
-      } catch (e) {
-        if (e instanceof DOMException && e.name === "AbortError") throw e;
-        failedPages.push(i);
-        const err = e instanceof Error ? e : new Error(String(e));
-        const keptOldSvg = Boolean(deck.slides?.[i]?.svg);
-        options.onPageError?.(i, err, keptOldSvg);
+    const collected = new Map<number, string>();
+    const collect = (i: number, svg: string) => {
+      collected.set(i, svg);
+      options.onPageReady?.(i, svg);
+    };
+
+    try {
+      await generateDeckSvgs(plan, spec, {
+        onProgress: options.onProgress,
+        signal,
+        onPageReady: collect,
+      });
+    } catch (e) {
+      // 用户取消必须整体中断，不能被当作「单页失败」吞掉
+      if (e instanceof DOMException && e.name === "AbortError") throw e;
+      // 管线在首个失败页中断：已收集到的页直接复用，未完成的页逐页补齐。
+      // 注意这里不因「全部失败」而抛错——与既有行为保持一致（全部失败时
+      // 返回一份全部为占位页的 deck，由调用方依据 failedPages/onPageError
+      // 决定如何提示；静默吞掉才是问题，抛错会让 UI 只剩一条通用错误）。
+      for (let i = 0; i < total; i++) {
+        if (collected.has(i)) continue;
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        try {
+          const { generateSlideSvg } = await import("./executor");
+          const svg = await generateSlideSvg({
+            specLock: spec,
+            plan: plan[i],
+            pageIndex: i,
+            totalPages: total,
+            signal,
+          });
+          collect(i, svg);
+        } catch (pageErr) {
+          if (
+            pageErr instanceof DOMException &&
+            pageErr.name === "AbortError"
+          ) {
+            throw pageErr;
+          }
+          failedPages.push(i);
+          const err =
+            pageErr instanceof Error ? pageErr : new Error(String(pageErr));
+          const keptOldSvg = Boolean(deck.slides?.[i]?.svg);
+          options.onPageError?.(i, err, keptOldSvg);
+        }
+        options.onProgress?.(i + 1, total);
       }
-      options.onProgress?.(i + 1, total);
     }
+
+    pages = [...collected.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([index, svg]) => ({ index, role: plan[index].role, svg }));
+    failedPages.sort((a, b) => a - b);
   } else {
     pages = await generateDeckSvgs(plan, spec, {
       onProgress: options.onProgress,

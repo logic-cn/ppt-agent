@@ -3,11 +3,17 @@ import type { Deck, Slide } from "@/types/deck";
 import { touchesSvgVisual } from "@/types/deck";
 import type { DesignLock } from "@/types/design";
 import { isSameDesignLock } from "@/types/design";
-import { loadDeck, saveDeck, createEmptyDeck } from "@/services/storage";
+import {
+  loadDeckDetailed,
+  saveDeck,
+  createEmptyDeck,
+  type DeckLoadFailure,
+} from "@/services/storage";
 import { t } from "@/services/i18n";
 import { clearRenderCache } from "@/engine/render-ir/build";
 import { buildSpecLock } from "@/design/spec-lock";
 import { generateSlideSvg } from "@/engine/svg/executor";
+import { layoutToSemanticRole } from "@/types/page-plan";
 import type { PagePlanItem } from "@/types/page-plan";
 
 interface HistoryEntry {
@@ -17,6 +23,12 @@ interface HistoryEntry {
 interface DeckStore {
   deck: Deck | null;
   loading: boolean;
+  /**
+   * 最近一次加载失败的原因；null 表示成功或尚未加载。
+   * 必须与「项目本来就是空的」区分开：版本过高 / 文件损坏都会让 deck 为 null，
+   * 但用户需要知道数据还在、只是打不开。
+   */
+  loadFailure: DeckLoadFailure | null;
   dirty: boolean;
   past: HistoryEntry[];
   future: HistoryEntry[];
@@ -113,24 +125,9 @@ if (typeof window !== "undefined") {
   window.addEventListener("pagehide", flushOnHide);
 }
 
-// 把旧 SlideLayout 映射到 pagePlan 的语义角色（取交集，缺省归为 content）
-const SEMANTIC_ROLE_SET = new Set([
-  "cover",
-  "section",
-  "content",
-  "metrics",
-  "quote",
-  "timeline",
-  "comparison",
-  "process",
-  "closing",
-]);
-
-function toSemanticRole(layout: string): PagePlanItem["role"] {
-  return SEMANTIC_ROLE_SET.has(layout)
-    ? (layout as PagePlanItem["role"])
-    : "content";
-}
+// 把 SlideLayout 映射到 pagePlan 的语义角色：单一事实源在 types/page-plan.ts
+// 的 LAYOUT_TO_ROLE（Record<SlideLayout, ...> 守卫，新增布局会编译报错），
+// 此处不得再手写一份集合副本。
 
 // 从 slide 收集要点文本（兼容 bullets / items 结构）
 function collectBullets(slide: Slide): string[] {
@@ -158,21 +155,23 @@ export const useDeckStore = create<DeckStore>((set, get) => ({
   deck: null,
   loading: false,
   dirty: false,
+  loadFailure: null,
   past: [],
   future: [],
   canUndo: false,
   canRedo: false,
 
   load: async (id) => {
-    set({ loading: true });
+    set({ loading: true, loadFailure: null });
     try {
-      const deck = await loadDeck(id);
+      const { deck, failure } = await loadDeckDetailed(id);
       if (deck) {
         clearRenderCache();
         lastCoalesce = { key: null, at: 0 };
         set({
           deck,
           loading: false,
+          loadFailure: null,
           dirty: false,
           past: [],
           future: [],
@@ -180,7 +179,7 @@ export const useDeckStore = create<DeckStore>((set, get) => ({
           canRedo: false,
         });
       } else {
-        set({ deck: null, loading: false });
+        set({ deck: null, loading: false, loadFailure: failure });
       }
     } catch (err) {
       set({ loading: false });
@@ -432,9 +431,10 @@ export const useDeckStore = create<DeckStore>((set, get) => ({
     // 构建 specLock（复用既有设计契约构建器）
     const specLock = buildSpecLock(deck.design);
 
-    // 从 slide 派生 pagePlan：role 取 layout（落到语义角色集合内），
-    // 否则回退为 content；bullets 尽量取 slide 要点
-    const role = toSemanticRole(slide.layout);
+    // 从 slide 派生 pagePlan：role 由 types/page-plan.ts 的 LAYOUT_TO_ROLE 反查
+    // （显式 Record 表，新增 layout 会编译报错；未知 layout 回退 content），
+    // bullets 尽量取 slide 要点
+    const role = layoutToSemanticRole(slide.layout);
     const bullets = collectBullets(slide);
     const plan: PagePlanItem = {
       role,

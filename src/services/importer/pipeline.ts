@@ -14,6 +14,8 @@ import { DEFAULT_DESIGN } from "@/types/design";
 import { buildDeckSvgs } from "@/engine/svg/pipeline";
 import { extractSvgTexts } from "@/engine/svg/quality/checker";
 import { chat } from "@/services/llm";
+import { t } from "@/services/i18n";
+import { useToastStore } from "@/store/toast";
 
 const CHUNK_MAX_CHARS = 3000;
 const LONG_DOC_THRESHOLD = 8000;
@@ -297,6 +299,9 @@ export async function generateOutlineFromDocument(
 
   const docContent = chunks.map((c) => c.summary || c.text).join("\n\n");
 
+  /** P0-7 隔离模式下失败的页索引（1-based 展示时再 +1） */
+  const failedPages: number[] = [];
+
   // X1 管线：用 buildDeckSvgs 生成 svg 设计真相（先构造一个空 deck 供其对齐页数与 title）
   const baseDeck: Deck = {
     id: nanoid(),
@@ -312,7 +317,28 @@ export async function generateOutlineFromDocument(
     docContent: docContent.slice(0, 12000),
     pageCount: options?.pageCount,
     signal: options?.signal,
+    // P0-7：单页失败不中断整份导入。文档导入常用于长文，20 页里某页超时
+    // 不该让整次导入白费；失败页保留占位留待重画。
+    isolatePageFailures: true,
+    onPageError: (pageIndex) => {
+      failedPages.push(pageIndex);
+    },
   });
+
+  // 导入是服务层调用，没有组件持有 Toast 句柄；这里用一条汇总提示
+  // （逐页弹会把导入流程刷屏）。用 getState().add 避免订阅 store。
+  if (failedPages.length > 0 && !options?.signal?.aborted) {
+    const pages = failedPages
+      .slice()
+      .sort((a, b) => a - b)
+      .map((i) => i + 1)
+      .join("、");
+    useToastStore.getState().add({
+      type: "warning",
+      title: t("gen.pagesFailedTitle"),
+      message: t("gen.pagesFailed", { count: failedPages.length, pages }),
+    });
+  }
 
   const slides = newDeck.slides;
 

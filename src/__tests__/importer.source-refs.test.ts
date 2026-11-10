@@ -8,6 +8,7 @@ vi.mock("@/engine/svg/pipeline", () => ({ buildDeckSvgs }));
 
 import { generateOutlineFromDocument } from "@/services/importer/pipeline";
 import type { DocumentOutlineContext } from "@/services/importer/types";
+import { useToastStore } from "@/store/toast";
 
 function makeContext(): DocumentOutlineContext {
   return {
@@ -133,5 +134,75 @@ describe("generateOutlineFromDocument · 脚手架 deck id", () => {
     const second = buildDeckSvgs.mock.calls[1]![0] as { id: string };
 
     expect(first.id).not.toBe(second.id);
+  });
+});
+
+/**
+ * P0-7 回归守护（审查报告 T-2）：文档导入曾因没传 isolatePageFailures
+ * 而让「单页失败 → 整次导入中断」，长文档尤其致命（20 页导入因某页超时白费）。
+ */
+describe("generateOutlineFromDocument · 单页失败隔离（P0-7）", () => {
+  beforeEach(() => {
+    buildDeckSvgs.mockReset();
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("向 buildDeckSvgs 传入 isolatePageFailures: true", async () => {
+    mockPipeline([{ id: "s1", layout: "cover", title: "封面" }]);
+
+    await generateOutlineFromDocument(makeContext());
+
+    const opts = buildDeckSvgs.mock.calls[0]![2] as {
+      isolatePageFailures?: boolean;
+      onPageError?: unknown;
+    };
+    expect(opts.isolatePageFailures).toBe(true);
+    expect(typeof opts.onPageError).toBe("function");
+  });
+
+  it("部分页失败时：其余页照常返回，且合并成一条汇总 Toast", async () => {
+    buildDeckSvgs.mockImplementation(
+      async (
+        _deck: unknown,
+        _d: unknown,
+        opts: {
+          onPageError?: (i: number, e: Error, kept: boolean) => void;
+        },
+      ) => {
+        opts.onPageError?.(1, new Error("boom"), false);
+        opts.onPageError?.(3, new Error("boom"), false);
+        return {
+          id: "deck-1",
+          title: "行业报告",
+          design: {},
+          version: 2,
+          createdAt: 0,
+          updatedAt: 0,
+          slides: [
+            { id: "s1", layout: "cover", title: "封面" },
+            { id: "s2", layout: "content", title: "第二页" },
+            { id: "s3", layout: "content", title: "第三页" },
+            { id: "s4", layout: "content", title: "第四页" },
+          ],
+        };
+      },
+    );
+
+    const slides = await generateOutlineFromDocument(makeContext());
+
+    // 失败页不影响整体：4 页全部返回（失败页来源匹配为空即可）
+    expect(slides).toHaveLength(4);
+    const toasts = useToastStore.getState().toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].type).toBe("warning");
+    expect(toasts[0].message).toContain("第 2、4 页");
+  });
+
+  it("无失败页时不弹 Toast", async () => {
+    mockPipeline([{ id: "s1", layout: "cover", title: "封面" }]);
+
+    await generateOutlineFromDocument(makeContext());
+
+    expect(useToastStore.getState().toasts).toHaveLength(0);
   });
 });

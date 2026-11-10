@@ -61,7 +61,10 @@ async function writeText(path: string, content: string): Promise<void> {
     localStorage.setItem(path, content);
     return;
   }
-  await inv<void>("write_text_file", { path, content });
+  // 内部持久化（decks/settings/index/palettes）必须走 scoped 版本：
+  // Rust 侧强制校验目标在应用数据目录内，webview 一旦被注入脚本也无法借此
+  // 覆写 ~/.zshrc 等目录外文件。用户显式授权的导出仍走 write_text_file。
+  await inv<void>("write_text_file_scoped", { path, content });
 }
 
 async function joinPath(...segments: string[]): Promise<string> {
@@ -281,16 +284,60 @@ export async function saveSettings(
 }
 
 export async function loadDeck(id: string): Promise<Deck | null> {
+  const result = await loadDeckDetailed(id);
+  return result.deck;
+}
+
+/** 加载失败的具体原因：区分「版本过高」与「文件损坏」，让 UI 能给出可操作提示。 */
+export type DeckLoadFailure =
+  | { kind: "missing" }
+  | { kind: "futureVersion"; version?: number }
+  | { kind: "corrupted"; error?: string };
+
+export interface DeckLoadResult {
+  deck: Deck | null;
+  failure: DeckLoadFailure | null;
+  warnings: string[];
+}
+
+/**
+ * 带失败原因的加载。
+ *
+ * 为什么需要它：原先 `loadDeck` 把「文件不存在」「版本过高」「JSON 损坏」
+ * 一律返回 null，Editor 于是统一显示「生成大纲后将在此预览」——用户从别的
+ * 设备导入/降级应用后打开项目，看到的是「这个项目是空的」，而不是「版本过高，
+ * 请升级应用」。数据其实还在，只是打不开，这种提示会误导用户以为数据丢了。
+ */
+export async function loadDeckDetailed(id: string): Promise<DeckLoadResult> {
   const dir = await getDataDir();
   const path = await joinPath(dir, "decks", `${id}.json`);
   const raw = await readText(path);
-  if (!raw) return null;
+  if (!raw) return { deck: null, failure: { kind: "missing" }, warnings: [] };
+
   const result = parseStoredDeck(raw);
   if (!result.success || !result.data) {
     console.error("loadDeck failed:", result.error);
-    return null;
+    if (result.futureVersion) {
+      return {
+        deck: null,
+        failure: {
+          kind: "futureVersion",
+          version: result.futureVersionNumber,
+        },
+        warnings: result.warnings ?? [],
+      };
+    }
+    return {
+      deck: null,
+      failure: { kind: "corrupted", error: result.error },
+      warnings: result.warnings ?? [],
+    };
   }
-  return result.data as unknown as Deck;
+  return {
+    deck: result.data as unknown as Deck,
+    failure: null,
+    warnings: result.warnings ?? [],
+  };
 }
 
 export async function saveDeck(deck: Deck): Promise<void> {
@@ -364,173 +411,227 @@ async function removeFromIndex(dir: string, id: string): Promise<void> {
 }
 
 async function rebuildIndex(dir: string): Promise<DeckMeta[]> {
-  const index = await scanDeckFileMetas(dir);
-  index.sort((a, b) => b.updatedAt - a.updatedAt);
-  await writeIndex(dir, index);
-  return index;
+  const { decks } = await scanDeckFiles(dir);
+  decks.sort((a, b) => b.updatedAt - a.updatedAt);
+  await writeIndex(dir, decks);
+  return decks;
 }
 
-/** 扫描 decks 目录下全部 deck 文件并解析 meta（web 读 localStorage，桌面读文件） */
-async function scanDeckFileMetas(dir: string): Promise<DeckMeta[]> {
-  const decksDir = await joinPath(dir, "decks");
-  const index: DeckMeta[] = [];
-
-  if (!isTauri) {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (
-        key &&
-        key.startsWith("ppt-agent-data/decks/") &&
-        !key.endsWith("index.json")
-      ) {
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          try {
-            const deck = JSON.parse(raw) as Deck;
-            index.push({
-              id: deck.id,
-              title: deck.title,
-              slidesCount: deck.slides.length,
-              createdAt: deck.createdAt,
-              updatedAt: deck.updatedAt,
-            });
-          } catch {
-            /* skip */
-          }
-        }
-      }
-    }
-  } else {
-    try {
-      const inv = await getInvoke();
-      if (inv) {
-        const names = await inv<string[]>("list_directory", { path: decksDir });
-        for (const name of names) {
-          if (name.endsWith(".json") && name !== "index.json") {
-            const filePath = await joinPath(decksDir, name);
-            const raw = await readText(filePath);
-            if (raw) {
-              try {
-                const deck = JSON.parse(raw) as Deck;
-                index.push({
-                  id: deck.id,
-                  title: deck.title,
-                  slidesCount: deck.slides.length,
-                  createdAt: deck.createdAt,
-                  updatedAt: deck.updatedAt,
-                });
-              } catch {
-                /* skip */
-              }
-            }
-          }
-        }
-      }
-    } catch {
-      /* skip */
-    }
-  }
-
-  return index;
+/** 损坏 deck 的清单项：文件还在磁盘上，只是解析不出可用结构。 */
+export interface CorruptedDeck {
+  /** deck id（= 文件名去掉 .json），用户可据此在磁盘上定位文件 */
+  id: string;
+  /** 解析失败的原因，供日志与界面提示 */
+  error: string;
 }
 
 /**
- * 扫描「索引里没有、但磁盘上存在」的 deck（保存与索引更新之间崩溃、
- * 索引丢失后部分重建、文件被外部放入等场景），合并回索引实现自愈。
- * 文件名即 `<id>.json`，已知 id 直接跳过读取，成本近零。
+ * 损坏 deck 在列表里的占位 meta：标题回退到 id 前 8 位、0 页。
+ * 目的不是让它「看起来正常」，而是**不让它凭空消失**——用户至少能看到
+ * 「有这么个项目，但读不出来」，而不是以为数据丢了。
  */
-async function scanMissingDeckMetas(
-  dir: string,
-  knownIds: Set<string>,
-): Promise<DeckMeta[]> {
-  const missing: DeckMeta[] = [];
+function corruptedPlaceholder(id: string): DeckMeta {
+  return {
+    id,
+    title: `项目 ${id.slice(0, 8)}`,
+    slidesCount: 0,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+/**
+ * 单个 deck 文件的 meta 解析结果。
+ *
+ * 关键区分：`{ ok:false }` 只用于「文件读到了、但内容不是可用 deck」；
+ * 「文件不存在」由调用方在读取阶段处理，不能混为一谈——否则损坏 deck
+ * 会被当成不存在而被静默丢弃（旧实现正是如此）。
+ */
+type DeckMetaParse =
+  { ok: true; meta: DeckMeta } | { ok: false; error: string };
+
+/**
+ * 解析 deck 文件内容 → 索引 meta。
+ *
+ * 只做「能读出结构吗」这一层判断，不跑 parseStoredDeck 的迁移/修复/schema 校验：
+ * 1. 列表只是导航，schema 层校验由打开时的 loadDeckDetailed 负责（那里的失败
+ *    会区分「版本过高」与「损坏」，能给出可操作提示）；
+ * 2. 每次列表都全量跑迁移会让首页解析成本翻倍（大 deck 每页带 SVG）。
+ * 因此这里的 corrupted 专指「JSON 都读不出来」——正是旧实现里让项目
+ * 从首页永久消失的那一类。
+ */
+function parseDeckFileMeta(raw: string, fileId: string): DeckMetaParse {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "JSON 解析失败",
+    };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, error: "内容不是 deck 对象" };
+  }
+  const obj = parsed as Record<string, unknown>;
+  const slides = Array.isArray(obj.slides) ? obj.slides : [];
+  return {
+    ok: true,
+    meta: {
+      // 身份一律用文件名（saveDeck 以 `${deck.id}.json` 落盘）：文件内 id 与
+      // 文件名不一致时，用文件名才能让「列表项 → loadDeck(id)」指向真实文件。
+      id: fileId,
+      title:
+        typeof obj.title === "string" && obj.title.trim()
+          ? obj.title
+          : corruptedPlaceholder(fileId).title,
+      slidesCount: slides.length,
+      createdAt: typeof obj.createdAt === "number" ? obj.createdAt : 0,
+      updatedAt: typeof obj.updatedAt === "number" ? obj.updatedAt : 0,
+    },
+  };
+}
+
+/** 列出一份 decks 目录下的全部 deck 文件 id（web 走 localStorage，桌面走 IPC） */
+async function listDeckFileIds(dir: string): Promise<string[]> {
+  const ids: string[] = [];
+  const PREFIX = "ppt-agent-data/decks/";
   if (!isTauri) {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (
-        key &&
-        key.startsWith("ppt-agent-data/decks/") &&
-        key.endsWith(".json")
-      ) {
-        // 文件名即 deck id：已知 id 直接跳过，避免每次首页都解析大 JSON
-        const idFromKey = key.slice(
-          "ppt-agent-data/decks/".length,
-          -".json".length,
-        );
-        if (knownIds.has(idFromKey)) continue;
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          try {
-            const deck = JSON.parse(raw) as Deck;
-            if (!knownIds.has(deck.id)) {
-              missing.push({
-                id: deck.id,
-                title: deck.title,
-                slidesCount: deck.slides.length,
-                createdAt: deck.createdAt,
-                updatedAt: deck.updatedAt,
-              });
-            }
-          } catch {
-            /* skip */
-          }
-        }
+      if (key && key.startsWith(PREFIX) && key.endsWith(".json")) {
+        const id = key.slice(PREFIX.length, -".json".length);
+        // index.json 是索引本身，不是 deck
+        if (id !== "index") ids.push(id);
       }
     }
-  } else {
-    try {
-      const inv = await getInvoke();
-      const decksDir = await joinPath(dir, "decks");
-      if (inv) {
-        const names = await inv<string[]>("list_directory", { path: decksDir });
-        for (const name of names) {
-          const id = name.replace(/\.json$/, "");
-          if (
-            name.endsWith(".json") &&
-            name !== "index.json" &&
-            !knownIds.has(id)
-          ) {
-            const raw = await readText(await joinPath(decksDir, name));
-            if (raw) {
-              try {
-                const deck = JSON.parse(raw) as Deck;
-                missing.push({
-                  id: deck.id,
-                  title: deck.title,
-                  slidesCount: deck.slides.length,
-                  createdAt: deck.createdAt,
-                  updatedAt: deck.updatedAt,
-                });
-              } catch {
-                /* skip */
-              }
-            }
-          }
-        }
-      }
-    } catch {
-      /* skip */
-    }
+    return ids;
   }
-  return missing;
+  try {
+    const inv = await getInvoke();
+    if (!inv) return ids;
+    const decksDir = await joinPath(dir, "decks");
+    for (const name of await inv<string[]>("list_directory", {
+      path: decksDir,
+    })) {
+      if (name.endsWith(".json") && name !== "index.json") {
+        ids.push(name.replace(/\.json$/, ""));
+      }
+    }
+  } catch (e) {
+    // 列目录失败属于环境问题（无权限/目录不可读），不是数据损坏；
+    // 但要留痕，否则首页「空列表」会被误读成「数据没了」。
+    console.warn("列出 decks 目录失败：", e);
+  }
+  return ids;
+}
+
+/** 读取单个 deck 文件原文；不存在（或读失败）返回 null */
+async function readDeckFile(dir: string, id: string): Promise<string | null> {
+  if (!isTauri) return localStorage.getItem(`ppt-agent-data/decks/${id}.json`);
+  return readText(await joinPath(dir, "decks", `${id}.json`));
+}
+
+/**
+ * 扫描 decks 目录：解析可用的进 decks，解析失败的进 corrupted。
+ *
+ * `knownIds` 提供时只处理索引外的文件（首页对账自愈的省成本路径）——
+ * 已登记且能打开的文件无需每次重解析。
+ */
+async function scanDeckFiles(
+  dir: string,
+  knownIds?: Set<string>,
+): Promise<{ decks: DeckMeta[]; corrupted: CorruptedDeck[] }> {
+  const decks: DeckMeta[] = [];
+  const corrupted: CorruptedDeck[] = [];
+  for (const id of await listDeckFileIds(dir)) {
+    if (knownIds?.has(id)) continue;
+    const raw = await readDeckFile(dir, id);
+    // 读取阶段拿不到内容 = 文件不存在/读失败，不是损坏，直接跳过
+    if (raw == null) continue;
+    const parsedMeta = parseDeckFileMeta(raw, id);
+    if (!parsedMeta.ok) {
+      corrupted.push({ id, error: parsedMeta.error });
+      continue;
+    }
+    // 能解析但不能打开（未来版本 deck）：仍按正常项目列出，打开时由
+    // loadDeckDetailed 给出「请升级应用」的可操作提示。
+    decks.push(parsedMeta.meta);
+  }
+  return { decks, corrupted };
 }
 
 export async function listDecks(): Promise<DeckMeta[]> {
+  return (await listDecksDetailed()).decks;
+}
+
+export interface DeckListResult {
+  /** 首页列表：含损坏 deck 的占位项（不写入索引，只在读取时合并） */
+  decks: DeckMeta[];
+  /** 读不出来的 deck：界面据此提示「N 个项目无法读取」 */
+  corrupted: CorruptedDeck[];
+}
+
+/**
+ * 带损坏清单的列表。
+ *
+ * 为什么需要它：旧实现对解析失败的 deck 一律 `catch { /* skip *\/ }`，
+ * 一个损坏文件就此从首页**永久消失**且毫无提示，用户会以为数据丢了、
+ * 反复重启也无效（每次都被跳过）。这里改为「标记 + 上报」：
+ * - 损坏项以占位 meta 出现在列表里，不会消失；
+ * - 同时汇总进 corrupted，供界面提示用户去磁盘上取回原文件；
+ * - **绝不删除**损坏文件（静默删除是更糟的数据丢失）。
+ * 占位项不写回 index.json：文件被修复后下次列表即恢复真实信息。
+ */
+export async function listDecksDetailed(): Promise<DeckListResult> {
   const dir = await getDataDir();
   const cached = await readIndex(dir);
-  if (!cached) return rebuildIndex(dir);
-  // 对账自愈：索引存在但磁盘上有索引外 deck → 合并并写回，
-  // 避免保存与索引更新之间崩溃导致项目从首页永久消失
-  const missing = await scanMissingDeckMetas(
-    dir,
-    new Set(cached.map((m) => m.id)),
-  );
-  if (missing.length === 0) return cached;
-  const merged = [...cached, ...missing].sort(
-    (a, b) => b.updatedAt - a.updatedAt,
-  );
-  await writeIndex(dir, merged);
-  return merged;
+  const knownIds = new Set((cached ?? []).map((m) => m.id));
+  const scanned = await scanDeckFiles(dir, cached ? knownIds : undefined);
+
+  // 索引缺失：以扫描结果重建（只写可解析项，损坏项不落索引）
+  if (!cached) {
+    const sorted = [...scanned.decks].sort((a, b) => b.updatedAt - a.updatedAt);
+    await writeIndex(dir, sorted);
+    return {
+      decks: mergeCorrupted(sorted, scanned.corrupted),
+      corrupted: scanned.corrupted,
+    };
+  }
+
+  const fresh = scanned.decks.filter((m) => !knownIds.has(m.id));
+  if (fresh.length > 0) {
+    const merged = [...cached, ...fresh].sort(
+      (a, b) => b.updatedAt - a.updatedAt,
+    );
+    await writeIndex(dir, merged);
+    return {
+      decks: mergeCorrupted(merged, scanned.corrupted),
+      corrupted: scanned.corrupted,
+    };
+  }
+  return {
+    decks: mergeCorrupted(cached, scanned.corrupted),
+    corrupted: scanned.corrupted,
+  };
+}
+
+/** 把损坏 deck 的占位项并入列表（去重，且排在末尾：0 更新时间自然垫底） */
+function mergeCorrupted(
+  decks: DeckMeta[],
+  corrupted: CorruptedDeck[],
+): DeckMeta[] {
+  if (corrupted.length === 0) return decks;
+  const present = new Set(decks.map((m) => m.id));
+  const placeholders = corrupted
+    .filter((c) => !present.has(c.id))
+    .map((c) => corruptedPlaceholder(c.id));
+  return [...decks, ...placeholders];
+}
+
+/** 只读损坏清单：供界面在首页给一条「N 个项目无法读取」提示 */
+export async function listCorruptedDecks(): Promise<CorruptedDeck[]> {
+  return (await listDecksDetailed()).corrupted;
 }
 
 export async function deleteDeck(id: string): Promise<void> {

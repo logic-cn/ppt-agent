@@ -6,6 +6,7 @@ import {
   saveSettings,
   saveDeck,
   listDecks,
+  listCorruptedDecks,
   isUntitledDeck,
   createEmptyDeck,
 } from "./storage";
@@ -253,6 +254,140 @@ describe("deck 列表索引对账自愈", () => {
   });
 });
 
+/**
+ * P1-损坏 deck 永久消失（审查报告 #4）。
+ *
+ * 旧实现对四段同构的 `try { JSON.parse } catch { /* skip *\/ }`：解析失败的文件
+ * 被静默跳过 → 该 deck 从首页永久消失、且毫无提示，用户以为数据丢了、
+ * 反复重启也无效（每次都被跳过）。若同时触发 rebuildIndex，连「曾经存在」
+ * 的痕迹都被覆写。
+ *
+ * 修复要求：损坏 ≠ 不存在。损坏项必须仍在列表里可见、可被单独查询，
+ * 并且**绝不被自动删除**（静默删除是更糟的数据丢失）。
+ */
+describe("损坏 deck 不得从列表消失（#4）", () => {
+  const DECKS = "ppt-agent-data/decks/";
+  const CORRUPT_ID = "corrupt-0000-1111-2222";
+
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    vi.stubGlobal("crypto", {
+      randomUUID: () => `test-${Math.random().toString(36).slice(2)}`,
+    });
+  });
+
+  /** 落一个 JSON 语法坏掉的 deck 文件（模拟写入中断/磁盘截断） */
+  function seedCorruptDeck(id = CORRUPT_ID, body = '{"title":"破损项目",') {
+    localStorage.setItem(`${DECKS}${id}.json`, body);
+  }
+
+  it("损坏 deck 仍出现在 listDecks 里（不再静默消失）", async () => {
+    seedCorruptDeck();
+    const decks = await listDecks();
+    expect(decks).toHaveLength(1);
+    expect(decks[0].id).toBe(CORRUPT_ID);
+  });
+
+  it("损坏 deck 的占位 meta：标题回退为「项目 + id 前 8 位」、0 页", async () => {
+    seedCorruptDeck();
+    const decks = await listDecks();
+    expect(decks[0].title).toBe(`项目 ${CORRUPT_ID.slice(0, 8)}`);
+    expect(decks[0].slidesCount).toBe(0);
+  });
+
+  it("listCorruptedDecks 能查到它被标记为损坏，且带解析失败原因", async () => {
+    seedCorruptDeck();
+    const corrupted = await listCorruptedDecks();
+    expect(corrupted).toHaveLength(1);
+    expect(corrupted[0].id).toBe(CORRUPT_ID);
+    expect(corrupted[0].error).toBeTruthy();
+  });
+
+  it("损坏 deck 与正常 deck 并存：两个都在列表里，正常项排在前", async () => {
+    await saveDeck(createEmptyDeck("正常项目"));
+    seedCorruptDeck();
+
+    const decks = await listDecks();
+    expect(decks).toHaveLength(2);
+    expect(decks[0].title).toBe("正常项目");
+    expect(decks[1].id).toBe(CORRUPT_ID);
+
+    const corrupted = await listCorruptedDecks();
+    expect(corrupted.map((c) => c.id)).toEqual([CORRUPT_ID]);
+  });
+
+  it("重复调用 listDecks 不会让损坏项消失，也不会重复计入", async () => {
+    seedCorruptDeck();
+    const first = await listDecks();
+    const second = await listDecks();
+    const third = await listDecks();
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(third).toHaveLength(1);
+    expect(third[0].id).toBe(CORRUPT_ID);
+  });
+
+  it("损坏文件绝不被自动删除（数据必须留在磁盘上等用户抢救）", async () => {
+    seedCorruptDeck();
+    await listDecks();
+    await listCorruptedDecks();
+    expect(localStorage.getItem(`${DECKS}${CORRUPT_ID}.json`)).not.toBeNull();
+  });
+
+  it("占位项不写进 index.json：文件修好后下次列表即恢复真实信息", async () => {
+    seedCorruptDeck();
+    await listDecks();
+
+    // 索引里不应出现占位项
+    const rawIndex = localStorage.getItem(`${DECKS}index.json`);
+    expect(rawIndex ?? "").not.toContain(CORRUPT_ID);
+
+    // 用户把文件修好后，列表立刻恢复真实标题与页数
+    const fixed = createEmptyDeck("已修复项目");
+    localStorage.setItem(
+      `${DECKS}${CORRUPT_ID}.json`,
+      JSON.stringify({ ...fixed, id: CORRUPT_ID }),
+    );
+    const decks = await listDecks();
+    expect(decks).toHaveLength(1);
+    expect(decks[0].id).toBe(CORRUPT_ID);
+    expect(decks[0].title).toBe("已修复项目");
+    expect(await listCorruptedDecks()).toHaveLength(0);
+  });
+
+  it("内容不是对象（合法 JSON 但是数组/null）也算损坏，不从列表消失", async () => {
+    seedCorruptDeck("arr-0001", "[1,2,3]");
+    seedCorruptDeck("nul-0002", "null");
+    const decks = await listDecks();
+    expect(decks.map((d) => d.id).sort()).toEqual(["arr-0001", "nul-0002"]);
+    expect(await listCorruptedDecks()).toHaveLength(2);
+  });
+
+  it("index.json 本身不被当成损坏 deck 计入", async () => {
+    await saveDeck(createEmptyDeck("项目 A"));
+    const corrupted = await listCorruptedDecks();
+    expect(corrupted).toHaveLength(0);
+  });
+
+  it("索引缺失时的重建路径同样保留损坏项", async () => {
+    // 只放损坏文件、不放索引：走 rebuildIndex 分支
+    seedCorruptDeck();
+    expect(localStorage.getItem(`${DECKS}index.json`)).toBeNull();
+
+    const decks = await listDecks();
+    expect(decks).toHaveLength(1);
+    expect(decks[0].id).toBe(CORRUPT_ID);
+    expect(await listCorruptedDecks()).toHaveLength(1);
+  });
+
+  it("文件不存在（读不到）不误报为损坏", async () => {
+    await saveDeck(createEmptyDeck("项目 A"));
+    // 索引里登记过、随后文件被外部删除：读取阶段的 null 不算损坏
+    const corrupted = await listCorruptedDecks();
+    expect(corrupted).toHaveLength(0);
+  });
+});
+
 describe("图片/研究密钥存储（Pexels/Tavily 不落盘）", () => {
   beforeEach(() => {
     vi.stubGlobal("localStorage", memoryStorage());
@@ -322,5 +457,105 @@ describe("图片/研究密钥存储（Pexels/Tavily 不落盘）", () => {
     const raw = localStorage.getItem("ppt-agent-data/settings.json");
     expect(raw).not.toContain("pxl-legacy");
     expect(raw).not.toContain("tvl-legacy");
+  });
+});
+
+/**
+ * P0-3 的失败面：keychain 写失败必须被上报，否则密钥既没进安全存储、
+ * 也没进 settings.json，重启后静默消失（用户完全不知情）。
+ * 这些用例锁定 saveSettings 的返回值契约 { keychainError }。
+ */
+describe("密钥存储写失败的 keychainError 上报（P0-3 失败面）", () => {
+  /** 可切换「哪些 scope 写失败」的注入实现 */
+  function failingStore(failOn: (key: string) => boolean) {
+    const map = new Map<string, string>();
+    return {
+      secure: true,
+      get: async (k: string) => map.get(k) ?? null,
+      set: async (k: string, v: string) => {
+        if (failOn(k)) throw new Error(`keychain boom @ ${k}`);
+        map.set(k, v);
+      },
+      delete: async (k: string) => void map.delete(k),
+    };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    resetSecretStore();
+  });
+
+  it("密钥全部写成功时 keychainError 为 null（不误报）", async () => {
+    const report = await saveSettings(makeSettings("sk-ok"));
+    expect(report.keychainError).toBeNull();
+  });
+
+  it("provider 密钥写失败 → 返回含原因的 keychainError，且明文仍不落盘", async () => {
+    resetSecretStore(failingStore(() => true));
+
+    const report = await saveSettings(makeSettings("sk-fail"));
+
+    expect(report.keychainError).toContain("keychain boom");
+    // 失败也绝不能把明文退化成写进 settings.json
+    const raw = localStorage.getItem("ppt-agent-data/settings.json");
+    expect(raw).not.toBeNull();
+    expect(raw!).not.toContain("sk-fail");
+    expect(raw!.match(/"apiKey"\s*:\s*"[^"]+"/)).toBeNull();
+  });
+
+  it("图片/研究密钥写失败同样计入 keychainError", async () => {
+    resetSecretStore(failingStore((k) => k.includes("/image/")));
+
+    const s = makeSettings("");
+    s.pexelsApiKey = "pxl-fail";
+    s.tavilyApiKey = "tvl-ok";
+    const report = await saveSettings(s);
+
+    expect(report.keychainError).toContain("/image/");
+    // 未失败的那一路正常写入
+    expect(await getSecretStore().get(secretKey("research", "tavily"))).toBe(
+      "tvl-ok",
+    );
+  });
+
+  it("多处失败时保留第一个错误（后续不覆盖首个原因）", async () => {
+    resetSecretStore(
+      failingStore((k) => k.includes("/provider/") || k.includes("/image/")),
+    );
+
+    const s = makeSettings("sk-x");
+    s.pexelsApiKey = "pxl-x";
+    const report = await saveSettings(s);
+
+    // provider 循环在前：首个错误来自 provider 维度
+    expect(report.keychainError).toContain("/provider/");
+  });
+
+  it("loadSettings 时 SecretStore 读失败不导致整体失败（降级为空密钥）", async () => {
+    const s = makeSettings("");
+    s.pexelsApiKey = "pxl-mig";
+    // 先正常写入，制造「磁盘有明文、密钥存储缺值」的旧版状态
+    await saveSettings(s);
+    localStorage.setItem(
+      "ppt-agent-data/settings.json",
+      JSON.stringify({ ...s, pexelsApiKey: "pxl-mig" }),
+    );
+
+    resetSecretStore({
+      secure: true,
+      get: async () => {
+        throw new Error("keychain read boom");
+      },
+      set: async () => {},
+      delete: async () => {},
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const loaded = await loadSettings();
+
+    expect(loaded).not.toBeNull();
+    expect(loaded!.pexelsApiKey).toBe("pxl-mig");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

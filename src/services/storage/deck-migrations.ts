@@ -72,6 +72,8 @@ export function migrateToCurrentDeck(input: unknown): {
   data: unknown;
   migrated: boolean;
   futureVersion: boolean;
+  /** futureVersion 为 true 时携带文件里的版本号，供 UI 提示具体要升到多少 */
+  version?: number;
 } {
   if (!input || typeof input !== "object") {
     return { data: input, migrated: false, futureVersion: false };
@@ -82,7 +84,7 @@ export function migrateToCurrentDeck(input: unknown): {
 
   // 未知未来版本
   if (version > CURRENT_DECK_VERSION) {
-    return { data: input, migrated: false, futureVersion: true };
+    return { data: input, migrated: false, futureVersion: true, version };
   }
 
   if (version === CURRENT_DECK_VERSION) {

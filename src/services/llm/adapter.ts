@@ -196,6 +196,11 @@ export class OpenAICompatProvider {
     }
 
     // 浏览器环境：用原生 fetch 流式，带 120s 超时，带传输层重试
+    // 已取消的信号直接短路：与 http-client.ts 的 tauriFetch 同口径，
+    // 连一次网络往返都不发（重试循环里再判会被退避拖住）。
+    if (req.signal?.aborted) {
+      throw new DOMException("The operation was aborted", "AbortError");
+    }
     const MAX_TRANSPORT_RETRY = 4;
     let lastError: Error | null = null;
     for (let transport = 0; transport <= MAX_TRANSPORT_RETRY; transport++) {
@@ -203,12 +208,30 @@ export class OpenAICompatProvider {
         const delay = Math.min(1000 * 2 ** transport, 8000);
         await new Promise((r) => setTimeout(r, delay));
       }
+      // 取消/超时的接线放在 try 之前，让 finally 能统一清理；
+      // 否则监听器与 timer 只依赖「正常走完」路径，异常路径上必然泄漏。
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 120_000);
+      // 外部取消信号 → 内部 controller。监听器必须成对移除：req.signal 是 deck 级
+      // 长生命周期对象，每页 × 每次重试都挂一个不移除的监听器，用户点「取消」时
+      // req.signal.abort() 要同步遍历上百个回调，取消本身出现可见卡顿。
+      // once:true 只在 abort 触发时自动移除，正常完成路径不会移除，故 finally 再显式删一次。
+      const onExternalAbort = () => controller.abort();
+      if (req.signal) {
+        // 已取消的信号不应再发请求（与 http-client.ts 的 tauriFetch 同口径）
+        if (req.signal.aborted) controller.abort();
+        else
+          req.signal.addEventListener("abort", onExternalAbort, { once: true });
+      }
+      // 超时只覆盖到「响应头到达」：流式正文可能远超 120s（单页上限 16000 token），
+      // 不能把整段流式读取塞进同一个超时预算。clearAttempt 幂等，供提前成功与 finally 共用。
+      let timeoutCleared = false;
+      const clearAttempt = () => {
+        if (timeoutCleared) return;
+        timeoutCleared = true;
+        clearTimeout(timeoutId);
+      };
       try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 120_000);
-        if (req.signal) {
-          req.signal.addEventListener("abort", () => controller.abort());
-        }
         const res = await fetch(`${this.config.baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
@@ -219,7 +242,8 @@ export class OpenAICompatProvider {
           signal: controller.signal,
         });
 
-        clearTimeout(timeoutId);
+        // 响应头已到达：超时使命完成，流式读取期间不再受 120s 约束
+        clearAttempt();
 
         if (!res.ok) {
           const err = await res.text().catch(() => "未知错误");
@@ -270,6 +294,11 @@ export class OpenAICompatProvider {
         if (e instanceof NonRetryableError) throw e;
         lastError = e instanceof Error ? e : new Error(String(e));
         continue;
+      } finally {
+        // 双保险：once 只在 abort 触发时移除监听器，正常完成/抛错路径都必须显式删，
+        // 否则监听器留在 deck 级 signal 上跨页跨重试累积。timer 同理由此兜住。
+        clearAttempt();
+        req.signal?.removeEventListener("abort", onExternalAbort);
       }
     }
     throw lastError ?? new Error(t("llm.streamRetryFailed"));

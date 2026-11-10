@@ -323,3 +323,76 @@ describe("deck 级可信度提示（PM 视角）", () => {
     ).toBeUndefined();
   });
 });
+
+/**
+ * 空标题规则（roadmap §7.6 / 产品报告 P-07）。
+ *
+ * 语义要点：
+ * - soft + 不可自动修复：空标题可能是刻意的纯视觉页（大图/大字海报），
+ *   不该硬阻断导出，但必须提示，避免带病导出。
+ * - 文案用页码而非标题：标题为空时套「页面「」…」句式会产生畸形文案。
+ */
+describe("checkDeckQuality 空标题规则", () => {
+  it("标题为空字符串 → soft + code + 正确页码", () => {
+    const deck = createMockDeck({
+      slides: [
+        { id: "s1", layout: "cover", title: "封面" },
+        { id: "s2", layout: "content", title: "" },
+      ],
+    });
+    const findings = checkDeckQuality(deck).filter(
+      (f) => f.rule === "empty_title",
+    );
+    expect(findings).toHaveLength(1);
+    const finding = findings[0];
+    expect(finding.severity).toBe("soft");
+    expect(finding.autoFixable).toBe(false);
+    expect(finding.code).toBe("deck.emptyTitle");
+    expect(finding.params?.page).toBe(2);
+    // 文案用页码，不得出现「页面「」」这种空标题畸形渲染
+    expect(finding.message).toContain("第 2 页");
+    expect(finding.message).not.toContain("「」");
+  });
+
+  it("纯空格标题同样算空（trim 判定）→ soft", () => {
+    const deck = createMockDeck({
+      slides: [
+        { id: "s1", layout: "cover", title: "   " },
+        { id: "s2", layout: "content", title: "\t\n " },
+      ],
+    });
+    const findings = checkDeckQuality(deck).filter(
+      (f) => f.rule === "empty_title",
+    );
+    expect(findings).toHaveLength(2);
+    expect(findings.map((f) => f.params?.page)).toEqual([1, 2]);
+    expect(findings.every((f) => f.severity === "soft")).toBe(true);
+  });
+
+  it("非空标题不报空标题规则", () => {
+    const deck = createMockDeck({
+      slides: [
+        { id: "s1", layout: "cover", title: "年度复盘" },
+        { id: "s2", layout: "content", title: "营收增长" },
+      ],
+    });
+    expect(
+      checkDeckQuality(deck).find((f) => f.rule === "empty_title"),
+    ).toBeUndefined();
+  });
+
+  it("空标题不阻断导出（soft 不构成 hard error）", () => {
+    const deck = createMockDeck({
+      slides: [
+        { id: "s1", layout: "cover", title: "封面" },
+        { id: "s2", layout: "content", title: "" },
+        { id: "s3", layout: "closing", title: "谢谢" },
+      ],
+    });
+    const findings = checkDeckQuality(deck);
+    expect(findings.some((f) => f.rule === "empty_title")).toBe(true);
+    expect(hasHardError(findings.filter((f) => f.rule === "empty_title"))).toBe(
+      false,
+    );
+  });
+});

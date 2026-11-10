@@ -111,6 +111,33 @@ function checkMissingClosing(
   return [];
 }
 
+/**
+ * 空标题提示（roadmap §7.6）。
+ *
+ * 判定用 trim：纯空格的标题同样是空标题（LLM 与小模型都可能产出空白串）。
+ * 级别定为 soft + 不可自动修复——空标题可能是刻意的纯视觉页（大图/大字海报），
+ * 硬阻断导出会误伤；但必须让用户知道有页没有标题，否则带病导出后才发现。
+ *
+ * 文案用页码而不是标题：标题为空时若沿用「页面「${title}」…」的句式，
+ * 会渲染成「页面「」标题为空」这种畸形文案。
+ */
+function checkEmptyTitle(deck: Deck): QualityFinding[] {
+  const findings: QualityFinding[] = [];
+  deck.slides.forEach((slide, index) => {
+    if (slide.title.trim() !== "") return;
+    findings.push({
+      rule: "empty_title",
+      severity: "soft",
+      slideId: slide.id,
+      message: `第 ${index + 1} 页标题为空`,
+      code: "deck.emptyTitle",
+      params: { page: index + 1 },
+      autoFixable: false,
+    });
+  });
+  return findings;
+}
+
 function checkDuplicateTitles(deck: Deck): QualityFinding[] {
   const findings: QualityFinding[] = [];
   const seen = new Map<string, number[]>();
@@ -483,6 +510,7 @@ export function checkDeckQuality(
     : "hard";
   findings.push(...checkMissingCover(deck, structureSeverity));
   findings.push(...checkMissingClosing(deck, structureSeverity));
+  findings.push(...checkEmptyTitle(deck));
   findings.push(...checkDuplicateTitles(deck));
   findings.push(...checkTooManyBullets(deck));
   findings.push(...checkEmptyChart(deck));
