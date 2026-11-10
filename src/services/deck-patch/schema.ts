@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
 import { SLIDE_LAYOUTS } from "@/types/layouts";
 import { IMAGE_SOURCES } from "@/types/deck";
+import { PLAN_CHART_TYPES } from "@/types/chart";
 
 const bulletNodeDraftSchema = z.object({
   text: z.string(),
@@ -22,7 +23,8 @@ const slideContentItemDraftSchema = z.object({
 });
 
 const chartSpecSchema = z.object({
-  type: z.enum(["bar", "pie", "line", "doughnut"]),
+  // 可持久化图表类型由 types/chart.ts 单一管理，此处不得手写字面量列表
+  type: z.enum(PLAN_CHART_TYPES),
   title: z.string().optional(),
   data: z.array(z.object({ label: z.string(), value: z.number() })),
 });

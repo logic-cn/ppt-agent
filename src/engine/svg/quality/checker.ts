@@ -1,4 +1,5 @@
 import type { SpecLock } from "@/design/spec-lock";
+import { SVG_CHART_TYPES } from "@/types/chart";
 import { isPresetShape, PRESET_SHAPES } from "../presets";
 import { isIcon, ICONS } from "../icons";
 import { validateSvgContract } from "../spec-contract";
@@ -233,16 +234,12 @@ export function extractSvgTexts(svg: string): string[] {
   return texts;
 }
 
-/** 图表标记约定的合法类型（与 pptx-translator/chart.ts VALID_CHART_TYPES 保持一致） */
-const VALID_CHART_TYPES = new Set([
-  "area",
-  "bar",
-  "bar3D",
-  "doughnut",
-  "line",
-  "pie",
-  "radar",
-]);
+/**
+ * 图表标记约定的合法类型：单一事实源在 types/chart.ts（SVG_CHART_TYPES），
+ * 与 pptx-translator/chart.ts 共用同一集合，禁止在此手写副本——历史上两份
+ * 列表曾多出/缺少 area|bar3D|radar，导致质量门放行翻译器不认的类型。
+ */
+const VALID_CHART_TYPES = new Set<string>(SVG_CHART_TYPES);
 
 /** 提取属性值：值内含 JSON 等引号字符时用配对引号取完整内容（外层引号约定单引号） */
 function attrQuoted(part: string, name: string): string | undefined {

@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { SEMANTIC_ROLES, type SemanticRole } from "@/types/page-plan";
+import { PLAN_CHART_TYPES } from "@/types/chart";
 
 /**
  * pagePlan 的结构单一来源：既是运行时校验 schema，也用于
@@ -10,7 +11,7 @@ export const pagePlanItemSchema = z.object({
   title: z.string(),
   intent: z.string(),
   bullets: z.array(z.string()).optional(),
-  chartType: z.enum(["bar", "pie", "line", "doughnut"]).optional(),
+  chartType: z.enum(PLAN_CHART_TYPES).optional(),
   quote: z.string().optional(),
   attribution: z.string().optional(),
   notes: z.string().optional(),

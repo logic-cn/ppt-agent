@@ -6,6 +6,7 @@ import {
 } from "./llm/prompts/content";
 import type { BulletNode, ChartSpec, Deck, Slide } from "@/types/deck";
 import type { DesignLock } from "@/types/design";
+import { PLAN_CHART_TYPES } from "@/types/chart";
 import { nanoid } from "nanoid";
 
 /** 根据 Deck 与当前页构建传给 LLM 的上下文（其他页面标题 + 主题） */
@@ -37,7 +38,7 @@ const contentSchema = z.object({
     .optional(),
   chart: z
     .object({
-      type: z.enum(["bar", "pie", "line", "doughnut"]),
+      type: z.enum(PLAN_CHART_TYPES),
       title: z.string().optional(),
       data: z.array(z.object({ label: z.string(), value: z.number() })),
     })

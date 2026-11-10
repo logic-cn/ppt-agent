@@ -10,6 +10,7 @@ import {
 } from "./llm/prompts/pageplan";
 import type { BulletNode, Slide, SlideLayout } from "@/types/deck";
 import { SLIDE_LAYOUTS } from "@/types/layouts";
+import { PLAN_CHART_TYPES } from "@/types/chart";
 import type { TemplateGenerationContext } from "@/presets/template-context";
 import type { GenerationOptions } from "@/types/generation";
 import type { DesignLock } from "@/types/design";
@@ -106,7 +107,7 @@ const slideSchema = z.object({
   items: z.array(slideContentItemSchema).optional(),
   chart: z
     .object({
-      type: z.enum(["bar", "pie", "line", "doughnut"]),
+      type: z.enum(PLAN_CHART_TYPES),
       title: z.string().optional(),
       data: z.array(z.object({ label: z.string(), value: z.number() })),
     })

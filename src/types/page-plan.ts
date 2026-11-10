@@ -5,6 +5,9 @@
  */
 
 import type { SlideLayout } from "./layouts";
+import type { PlanChartType } from "./chart";
+
+export type { PlanChartType } from "./chart";
 
 /** 每页的语义角色：决定该页承载的核心信息类型与视觉结构 */
 export type SemanticRole =
@@ -47,13 +50,61 @@ export const ROLE_TO_LAYOUT: Record<SemanticRole, SlideLayout> = {
   closing: "closing",
 };
 
-/** 语义角色 → 布局的兜底映射（未知/非法 role 一律 content） */
+/**
+ * 语义角色 → 布局的兜底映射（未知/非法 role 一律 content）。
+ *
+ * 必须用 Object.hasOwn 判自有属性：ROLE_TO_LAYOUT 是对象字面量，`??` 只挡
+ * null/undefined，挡不住原型链继承来的键。实测 role="toString"/"constructor"
+ * 时 `ROLE_TO_LAYOUT[role] ?? "content"` 会返回函数对象，进而被当成 layout
+ * 写进 slide，污染持久化数据。
+ */
 export function semanticRoleToLayout(role: string): SlideLayout {
-  return ROLE_TO_LAYOUT[role as SemanticRole] ?? "content";
+  return Object.hasOwn(ROLE_TO_LAYOUT, role)
+    ? ROLE_TO_LAYOUT[role as SemanticRole]
+    : "content";
 }
 
-/** 规划项可建议的图表类型（由后续 executor 决定具体数据） */
-export type PlanChartType = "bar" | "pie" | "line" | "doughnut";
+/**
+ * SlideLayout → 语义角色的反查表（`ROLE_TO_LAYOUT` 的逆向，用于「重画单页」
+ * 之类需要从既有 layout 反推 pagePlan 角色的场景）。
+ *
+ * 类型标注成 `Record<SlideLayout, SemanticRole>` 是本表的**关键守卫**：
+ * `SLIDE_LAYOUTS`（src/types/layouts.ts）新增布局时，这里缺少对应键会直接
+ * 编译报错，强制补齐；历史实现是在 store 里手写一个 Set 做交集、未知值静默
+ * 降级为 content，新增布局会**静默**改变重画行为（与 P0-2 同类风险）。
+ *
+ * 说明：多个角色可能映到同一 layout（comparison→two-column、process→content），
+ * 反查只能取「语义最贴近」的一个；非语义化布局（chart/image/cols-*）归 content。
+ */
+export const LAYOUT_TO_ROLE: Record<SlideLayout, SemanticRole> = {
+  cover: "cover",
+  section: "section",
+  content: "content",
+  "two-column": "comparison",
+  chart: "content",
+  image: "content",
+  closing: "closing",
+  "cols-2": "content",
+  "cols-3": "content",
+  "cols-4": "content",
+  "cols-5": "content",
+  "cols-6": "content",
+  metrics: "metrics",
+  quote: "quote",
+  timeline: "timeline",
+};
+
+/**
+ * 布局 → 语义角色的兜底映射（未知/非法 layout 一律 content）。
+ * 与 `semanticRoleToLayout` 同理，必须用 Object.hasOwn 挡原型链继承键。
+ */
+export function layoutToSemanticRole(layout: string): SemanticRole {
+  return Object.hasOwn(LAYOUT_TO_ROLE, layout)
+    ? LAYOUT_TO_ROLE[layout as SlideLayout]
+    : "content";
+}
+
+/** 规划项可建议的图表类型由 types/chart.ts 单一管理，此处仅做类型再导出 */
 
 /** 单页内容规划：不含像素坐标，只描述「这一页要讲什么、怎么讲」 */
 export interface PagePlanItem {

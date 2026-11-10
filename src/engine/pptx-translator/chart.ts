@@ -1,14 +1,17 @@
 import type PptxGenJS from "pptxgenjs";
 import { DEFAULT_CHART_COLORS } from "../chart-colors";
 import type { SpecLock } from "@/design/spec-lock";
+import { SVG_CHART_TYPES, isSvgChartType } from "@/types/chart";
 import { setCanvasScope } from "./elements";
 
 /*
  * 图表标记约定（供 SVG 生成端 svg-gen prompt 同步）：
  * SVG 内原生图表用 <g> 包裹并携带以下 data 属性：
- *   - data-chart-type: 图表类型，直接对应 pptxgenjs 的 CHART_NAME
- *       （bar | pie | line | doughnut | area | radar 等，移除 scatter/bubble
- *        因其需 [x,y] 数据与本约定的单 value 结构不兼容），非法值跳过。
+ *   - data-chart-type: 图表类型，直接对应 pptxgenjs 的 CHART_NAME；
+ *       合法取值由 types/chart.ts 的 SVG_CHART_TYPES 单一管理（可持久化的
+ *       bar/pie/line/doughnut + 仅 SVG 标记可用的 area/bar3D/radar；
+ *       scatter/bubble 因需 [x,y] 数据与本约定的单 value 结构不兼容而不收录），
+ *       非法值跳过。
  *   - data-chart-data: JSON 数组，每项形如 {"label":"A","value":10}，
  *       翻译为单一 series 的 labels / values。
  *   - 可选 x / y / width / height（SVG 像素）：定义图表在画布中的位置与尺寸；
@@ -16,15 +19,14 @@ import { setCanvasScope } from "./elements";
  *       x=100,y=100,w=1080,h=520，SVG 像素）。
  */
 
-const VALID_CHART_TYPES: PptxGenJS.CHART_NAME[] = [
-  "area",
-  "bar",
-  "bar3D",
-  "doughnut",
-  "line",
-  "pie",
-  "radar",
-];
+/**
+ * 合法类型集合与质量检查器同源（types/chart.ts 的 SVG_CHART_TYPES）。
+ * `satisfies` 保留字面量元组类型、同时确保每一项都是 PptxGenJS 认得的
+ * CHART_NAME——新增类型若拼错或不被 pptxgenjs 支持，此处直接编译报错。
+ * 导出供「检查器与翻译器接受集合完全相等」的一致性测试直接比对。
+ */
+export const VALID_CHART_TYPES =
+  SVG_CHART_TYPES satisfies readonly PptxGenJS.CHART_NAME[];
 
 // 默认调色板：无 specLock 注入时的展示色（单一事实源 engine/chart-colors）
 const DEFAULT_PALETTE = [...DEFAULT_CHART_COLORS];
@@ -72,9 +74,13 @@ export function translateChart(
       "[chart] 缺少 data-chart-type / data-chart-data 属性，已跳过该图表",
     );
 
-  const type = typeAttr as PptxGenJS.CHART_NAME;
-  if (!VALID_CHART_TYPES.includes(type))
-    return console.warn(`[chart] 非法图表类型: ${type}，已跳过该图表`);
+  // 与质量门用同一个守卫判定合法性：类型一旦不在 SVG_CHART_TYPES 内，导出端
+  // 与检查器的结论必须一致（否则会出现「质量门放行、导出静默丢图」）。
+  if (!isSvgChartType(typeAttr))
+    return console.warn(`[chart] 非法图表类型: ${typeAttr}，已跳过该图表`);
+  // SvgChartType 的每个成员都是 PptxGenJS.CHART_NAME 的成员（见文件头的
+  // satisfies 约束），因此这里无须断言即可直接交给 addChart。
+  const type = typeAttr;
 
   let points: ChartPoint[] = [];
   try {
