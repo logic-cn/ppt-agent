@@ -8,6 +8,7 @@ import {
   Download,
   Info,
   RefreshCw,
+  FileText,
 } from "lucide-react";
 import { useSettingsStore } from "@/store/settings";
 import {
@@ -28,6 +29,7 @@ import { LocalModelSection } from "./LocalModelSection";
 import type { Lang, ThemeMode } from "@/types/preferences";
 import { useT } from "@/hooks/use-page-t";
 import { useDialogFocus } from "@/hooks/use-dialog-focus";
+import { useToastStore } from "@/store/toast";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 
@@ -296,6 +298,30 @@ function AboutUpdateSection({ t }: { t: ReturnType<typeof useT> }) {
   }, []);
 
   const busy = state.kind === "checking" || state.kind === "installing";
+  // 诊断导出（R-02）：桌面端把版本/系统/最近日志打包成文本，服务端已脱敏
+  const [exportingDiag, setExportingDiag] = useState(false);
+  const addToast = useToastStore((s) => s.add);
+  const onExportDiagnostics = async () => {
+    setExportingDiag(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const path = await invoke<string>("export_diagnostics");
+      addToast({
+        type: "success",
+        title: t("settings.exportDiagnosticsSuccess", { path }),
+      });
+    } catch (e) {
+      // 用户取消保存对话框会抛错，不该当成失败提示
+      const message = e instanceof Error ? e.message : String(e);
+      if (/cancel/i.test(message)) return;
+      addToast({
+        type: "error",
+        title: t("settings.exportDiagnosticsFailed", { message }),
+      });
+    } finally {
+      setExportingDiag(false);
+    }
+  };
 
   const onCheck = async () => {
     setState({ kind: "checking" });
@@ -421,6 +447,24 @@ function AboutUpdateSection({ t }: { t: ReturnType<typeof useT> }) {
               {t("settings.installUpdate")}
             </Button>
           )}
+        </div>
+
+        {/* R-02：出问题时可导出诊断，避免「用户报故障、团队无现场」 */}
+        <div className="space-y-2 border-t border-border pt-4">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => void onExportDiagnostics()}
+            loading={exportingDiag}
+            disabled={busy}
+          >
+            <FileText className="h-4 w-4" aria-hidden="true" />
+            {t("settings.exportDiagnostics")}
+          </Button>
+          <p className="text-xs leading-5 text-text-muted">
+            {t("settings.exportDiagnosticsHint")}
+          </p>
         </div>
       </div>
     </section>

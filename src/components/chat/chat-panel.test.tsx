@@ -4,6 +4,7 @@ import type { Deck, Slide } from "@/types/deck";
 import type { DeckPatch } from "@/services/deck-patch/types";
 import { useDeckStore } from "@/store/deck";
 import { useQualityStore } from "@/store/quality";
+import { useToastStore } from "@/store/toast";
 import type { GenerationOptions } from "@/types/generation";
 
 vi.mock("@/engine/svg/pipeline", () => ({
@@ -28,6 +29,7 @@ vi.mock("@/services/generation/first-page-gate", () => ({
 import { buildDeckSvgs } from "@/engine/svg/pipeline";
 import { generateDeckPatches } from "@/services/deck-patch/ai";
 import { applyDeckPatches } from "@/services/deck-patch/apply";
+import { runFirstPageGate } from "@/services/generation/first-page-gate";
 import { ChatPanel } from "./chat-panel";
 
 function makeDeck(slides: Slide[] = []): Deck {
@@ -54,6 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useDeckStore.setState({ deck: null, past: [], future: [], dirty: false });
   useQualityStore.setState({ report: null, pendingRules: undefined });
+  useToastStore.setState({ toasts: [] });
 });
 
 describe("ChatPanel 主题生成分支", () => {
@@ -225,5 +228,161 @@ describe("ChatPanel 生成设置（路线图 §7.3）", () => {
       options: GenerationOptions;
     };
     expect(callOpts.options).toEqual({ language: "zh-CN" });
+  });
+});
+
+/**
+ * P0-7 回归守护（审查报告 T-2）：隔离机制曾因三个生产调用方都没传
+ * `isolatePageFailures` 而是死代码。这组测试锁定「聊天面板必须传 true
+ * 并接住 onPageError」，一旦有人删掉这两个选项就会变红。
+ */
+describe("ChatPanel 单页失败隔离（P0-7）", () => {
+  it("主题生成时向 buildDeckSvgs 传入 isolatePageFailures: true", async () => {
+    useDeckStore.setState({ deck: makeDeck([slide("s1")]) });
+    vi.mocked(buildDeckSvgs).mockResolvedValue({
+      deck: makeDeck([slide("s1")]),
+      slides: [slide("s1")],
+    } as never);
+
+    render(<ChatPanel />);
+    const input = screen.getByPlaceholderText(/输入指令/);
+    fireEvent.change(input, {
+      target: { value: "生成一份关于 AI 行业的 PPT" },
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(buildDeckSvgs).toHaveBeenCalled();
+    });
+    const callOpts = vi.mocked(buildDeckSvgs).mock.calls[0][2] as {
+      isolatePageFailures?: boolean;
+      onPageError?: unknown;
+    };
+    expect(callOpts.isolatePageFailures).toBe(true);
+    expect(typeof callOpts.onPageError).toBe("function");
+  });
+
+  it("onPageError 触发时给用户一条带页码的 warning Toast", async () => {
+    useDeckStore.setState({ deck: makeDeck([slide("s1")]) });
+    vi.mocked(buildDeckSvgs).mockImplementation(
+      async (_deck, _design, opts) => {
+        // 模拟第 2 页（索引 1）失败、其余页正常返回
+        opts.onPageError?.(1, new Error("token 耗尽"), false);
+        return {
+          deck: makeDeck([slide("s1"), slide("s2")]),
+          slides: [slide("s1"), slide("s2")],
+        } as never;
+      },
+    );
+
+    render(<ChatPanel />);
+    const input = screen.getByPlaceholderText(/输入指令/);
+    fireEvent.change(input, {
+      target: { value: "生成一份关于 AI 行业的 PPT" },
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      const toasts = useToastStore.getState().toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0].type).toBe("warning");
+      expect(toasts[0].title).toContain("第 2 页");
+    });
+  });
+});
+
+/**
+ * 首屏门防御（lead 要求固化，2026-11-10）。
+ *
+ * 隔离模式下首屏可能生成失败、留下没有 svg 的占位页。此时若照常跑
+ * runFirstPageGate，风格检查是在检查一张空页——必然误报 hard 告警，
+ * 而用户真正需要看到的是「第 1 页生成失败」那条 Toast。
+ */
+describe("ChatPanel 首屏失败时跳过首屏风格门", () => {
+  it("首屏（index 0）失败时不调用 runFirstPageGate", async () => {
+    vi.mocked(runFirstPageGate).mockClear();
+    useDeckStore.setState({ deck: makeDeck([slide("s1")]) });
+    vi.mocked(buildDeckSvgs).mockImplementation(
+      async (_deck, _design, opts) => {
+        // 模拟首屏失败，其余页正常
+        opts.onPageError?.(0, new Error("首屏超时"), false);
+        return {
+          deck: makeDeck([slide("s1"), slide("s2")]),
+          slides: [slide("s1"), slide("s2")],
+        } as never;
+      },
+    );
+
+    render(<ChatPanel />);
+    const input = screen.getByPlaceholderText(/输入指令/);
+    fireEvent.change(input, {
+      target: { value: "生成一份关于 AI 行业的 PPT" },
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(buildDeckSvgs).toHaveBeenCalled());
+    // 等生成流程跑完（页数摘要出现）
+    await waitFor(() => {
+      expect(screen.getByText(/已生成.*2.*页大纲/)).toBeTruthy();
+    });
+
+    expect(runFirstPageGate).not.toHaveBeenCalled();
+  });
+
+  it("首屏正常时仍然跑首屏门（防御不能把正常路径关掉）", async () => {
+    vi.mocked(runFirstPageGate).mockClear();
+    useDeckStore.setState({ deck: makeDeck([slide("s1")]) });
+    vi.mocked(buildDeckSvgs).mockResolvedValue({
+      deck: makeDeck([slide("s1"), slide("s2")]),
+      slides: [slide("s1"), slide("s2")],
+    } as never);
+
+    render(<ChatPanel />);
+    const input = screen.getByPlaceholderText(/输入指令/);
+    fireEvent.change(input, {
+      target: { value: "生成一份关于 AI 行业的 PPT" },
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(buildDeckSvgs).toHaveBeenCalled());
+    await waitFor(() => {
+      expect(screen.getByText(/已生成.*2.*页大纲/)).toBeTruthy();
+    });
+
+    expect(runFirstPageGate).toHaveBeenCalled();
+  });
+});
+
+/**
+ * 读屏可访问性（P1-5）：AI 对话区必须有 live region。
+ *
+ * 背景：原先 grep `aria-live` / `role="log"` / `role="status"` 在 chat-panel 里
+ * 零命中——流式生成的回复与生成状态对读屏用户完全不可感知。
+ * 这里锁住两个关键语义，防止后续重构时被误删（aria 属性极易在 JSX 重排中丢失）：
+ *   - 消息列表 role="log" + aria-live="polite" + aria-relevant="additions"
+ *     （polite 不打断朗读；additions 避免流式逐 token 变更把读屏刷屏）
+ *   - 生成状态 role="status"
+ */
+describe("ChatPanel 读屏可访问性", () => {
+  beforeEach(() => {
+    useDeckStore.setState({ deck: null });
+    useQualityStore.setState({ report: null });
+    useToastStore.setState({ toasts: [] });
+  });
+
+  it("消息列表是 role=log 且 aria-live=polite（流式不刷屏）", () => {
+    const { container } = render(<ChatPanel />);
+    const log = container.querySelector('[role="log"]');
+    expect(log).toBeTruthy();
+    expect(log!.getAttribute("aria-live")).toBe("polite");
+    // 只播报新增消息，不随流式文本变更反复播报
+    expect(log!.getAttribute("aria-relevant")).toBe("additions");
+    // live region 需要有可访问名称，否则读屏只会念「日志」
+    expect(log!.getAttribute("aria-label")).toBeTruthy();
+  });
+
+  it("不使用 assertive（会打断用户当前朗读）", () => {
+    const { container } = render(<ChatPanel />);
+    expect(container.querySelector('[aria-live="assertive"]')).toBeNull();
   });
 });

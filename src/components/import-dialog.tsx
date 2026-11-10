@@ -552,38 +552,50 @@ export function ImportDialog({ open, onClose }: Props) {
           {/* 内容 */}
           <div className="min-h-0 flex-1 overflow-y-auto p-5">
             {step === "input" && tab === "file" ? (
-              <div
-                onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragOver(true);
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOver(false);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) void handleFile(file);
-                }}
-                className={`flex cursor-pointer flex-col items-center gap-3 rounded-lg border-2 border-dashed px-6 py-12 text-center transition ${
-                  dragOver
-                    ? "border-accent bg-accent-soft/20"
-                    : "border-border hover:border-accent hover:bg-accent-soft/10"
-                }`}
-              >
-                <FileText className="h-10 w-10 text-text-muted" />
-                <div>
-                  <p className="font-medium text-text-primary">
-                    {t("import.uploadHint")}
-                  </p>
-                  <p className="mt-1 text-sm text-text-muted">
-                    {t("import.uploadFormats")}
-                  </p>
-                </div>
+              // 用真正的 <button> 承载拖放区：键盘用户 Tab 可达、Enter/Space
+              // 原生触发文件选择，读屏也会念成「按钮」而不是匿名容器。
+              // 拖放事件同样挂在这里，鼠标路径保持不变。
+              // 注：file input 必须是 button 的兄弟节点——<button> 不允许
+              // 包含 input 这类交互内容，嵌套会破坏可访问性树。
+              <div>
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) void handleFile(file);
+                  }}
+                  aria-label={`${t("import.uploadHint")} ${t("import.uploadFormats")}`}
+                  className={`flex w-full cursor-pointer flex-col items-center gap-3 rounded-lg border-2 border-dashed px-6 py-12 text-center transition ${
+                    dragOver
+                      ? "border-accent bg-accent-soft/20"
+                      : "border-border hover:border-accent hover:bg-accent-soft/10"
+                  }`}
+                >
+                  <FileText className="h-10 w-10 text-text-muted" aria-hidden />
+                  <span>
+                    <span className="block font-medium text-text-primary">
+                      {t("import.uploadHint")}
+                    </span>
+                    <span className="mt-1 block text-sm text-text-muted">
+                      {t("import.uploadFormats")}
+                    </span>
+                  </span>
+                </button>
                 <input
                   ref={fileRef}
                   type="file"
                   accept=".docx,.md,.pdf"
+                  // 由上方按钮触发；不进 Tab 顺序，避免两个停留点指向同一动作
+                  tabIndex={-1}
+                  aria-hidden="true"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     // 清空 value，允许解析失败后重新选择同一个文件

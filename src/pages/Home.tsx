@@ -9,6 +9,8 @@ import {
   Trash2,
   Download,
   Upload,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 import { useDeckStore } from "@/store/deck";
 import { useQualityStore } from "@/store/quality";
@@ -32,7 +34,7 @@ export default function Home() {
   const t = useT();
   const lang = useSettingsStore((s) => s.settings.lang);
   const createDeck = useDeckStore((s) => s.createDeck);
-  const { recent, loading, loadRecent } = useProjectStore();
+  const { recent, loading, loadError, loadRecent } = useProjectStore();
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [presetOpen, setPresetOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -41,8 +43,8 @@ export default function Home() {
   const addToast = useToastStore((s) => s.add);
 
   useEffect(() => {
-    // 列表加载失败不产生未处理的 Promise 拒绝；失败时保持空状态，
-    // 页面重新获得焦点时会自动重试
+    // 加载失败不再被吞掉：store 会写入 loadError，由下方错误分支展示原因与
+    // 「重试」按钮。这里仍要 catch，避免产生未处理的 Promise 拒绝。
     void loadRecent().catch(() => {});
     const onShow = () => void loadRecent().catch(() => {});
     window.addEventListener("pageshow", onShow);
@@ -64,6 +66,11 @@ export default function Home() {
         message: (e as Error).message,
       });
     }
+  };
+
+  /** 重试列表加载：失败原因由 store 写入 loadError，这里只防止未处理的拒绝 */
+  const retryLoadRecent = () => {
+    void loadRecent().catch(() => {});
   };
 
   const handlePresetGenerate = async (
@@ -252,6 +259,33 @@ export default function Home() {
             <div className="flex items-center justify-center py-16 text-text-muted">
               <div className="h-5 w-5 animate-spin rounded-full border-2 border-accent border-t-transparent" />
               <span className="ml-3 text-sm">{t("common.loading")}</span>
+            </div>
+          ) : loadError ? (
+            // 加载失败必须与「还没有项目」区分开：否则用户会以为项目丢了。
+            // 错误态优先于空状态，且提供就地重试。
+            <div
+              role="alert"
+              className="rounded-xl border border-danger/40 bg-danger/5 p-6"
+            >
+              <div className="flex items-start gap-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
+                <div className="min-w-0 flex-1">
+                  {/* 复用通用文案：错误块位于「最近项目」标题之下，
+                      上下文已表明是列表加载失败 */}
+                  <p className="font-medium text-danger">{t("common.error")}</p>
+                  <p className="mt-1 break-words text-sm text-text-secondary">
+                    {loadError}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    className="mt-3"
+                    onClick={retryLoadRecent}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t("common.retry")}
+                  </Button>
+                </div>
+              </div>
             </div>
           ) : recent.length === 0 ? (
             <div className="rounded-xl border border-border bg-bg-elevated p-8">

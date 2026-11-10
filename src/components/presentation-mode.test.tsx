@@ -94,3 +94,80 @@ describe("PresentationMode 键盘操作", () => {
     expect(screen.getByText("2 / 3")).toBeTruthy();
   });
 });
+
+describe("PresentationMode 模态语义与焦点管理", () => {
+  it("容器暴露 dialog 语义与可访问名称", () => {
+    render(
+      <PresentationMode
+        deck={makeDeck()}
+        theme={resolveTheme("business-blue", "soft-rounded")}
+        onExit={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    // 可访问名称来自现有 i18n 键 editor.present（中文界面）
+    expect(dialog.getAttribute("aria-label")).toBe("演示");
+  });
+
+  it("进入放映后焦点移入容器", () => {
+    render(
+      <PresentationMode
+        deck={makeDeck()}
+        theme={resolveTheme("business-blue", "soft-rounded")}
+        onExit={vi.fn()}
+      />,
+    );
+
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+  });
+
+  it("卸载后焦点归还触发按钮", () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "放映";
+    document.body.appendChild(trigger);
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    const { unmount } = render(
+      <PresentationMode
+        deck={makeDeck()}
+        theme={resolveTheme("business-blue", "soft-rounded")}
+        onExit={vi.fn()}
+      />,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+
+    unmount();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
+
+  it("Tab 在容器内循环：末元素 Tab 回到首元素", () => {
+    render(
+      <PresentationMode
+        deck={makeDeck()}
+        theme={resolveTheme("business-blue", "soft-rounded")}
+        onExit={vi.fn()}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog");
+    // 容器内可聚焦元素（底部操作栏按钮与左右热区）
+    // jsdom 无布局引擎（offsetParent 恒 null），这里只按禁用态筛选
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>("button:not([disabled])"),
+    );
+    expect(focusables.length).toBeGreaterThan(1);
+
+    const last = focusables[focusables.length - 1];
+    last.focus();
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.keyDown(last, { key: "Tab" });
+    // 焦点应回到容器内首元素，而不是跑到被遮挡的编辑器
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(focusables[0]);
+  });
+});

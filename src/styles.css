@@ -90,9 +90,17 @@
     border-color: rgb(var(--border-strong));
   }
 
-  /* 键盘导航可见性：仅 focus-visible 显示焦点环，不影响鼠标点击 */
+  /* 键盘导航可见性：仅 focus-visible 显示焦点环，不影响鼠标点击。
+   *
+   * 对比度必须 ≥ 3:1（WCAG 1.4.11 非文本对比度）。原来用 ring-accent/60，
+   * 60% 透明会把 accent 与底色混成低对比中间色，实测四种组合全部不达标：
+   *   light: 2.58:1 (bg-base) / 2.63:1 (bg-elevated)
+   *   dark : 2.87:1 (bg-base) / 2.77:1 (bg-elevated)
+   * 改为不透明 ring-accent 后实测：
+   *   light: 5.37:1 / 5.65:1    dark: 5.91:1 / 5.36:1
+   * 请勿再调回带透明度的写法——/60 这类修饰会把对比度直接砍掉一半。 */
   :focus-visible {
-    @apply outline-none ring-2 ring-accent/60 ring-offset-1 ring-offset-bg-base;
+    @apply outline-none ring-2 ring-accent ring-offset-1 ring-offset-bg-base;
   }
 
   ::-webkit-scrollbar {

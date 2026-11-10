@@ -7,6 +7,7 @@ import { buildRenderSlides } from "@/engine/render-ir/build";
 import { RenderSlideViewer } from "@/engine/preview/render-slide-viewer";
 import { SvgViewer } from "@/components/SvgViewer";
 import { useT } from "@/hooks/use-page-t";
+import { useDialogFocus } from "@/hooks/use-dialog-focus";
 
 interface Props {
   deck: Deck;
@@ -26,6 +27,10 @@ export function PresentationMode({
   const [showNotes, setShowNotes] = useState(false);
   const [showBar, setShowBar] = useState(true);
   const barTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 放映是视觉模态层：复用 useDialogFocus 的焦点移入 + Tab 循环困在容器内 +
+  // 卸载时把焦点还给触发元素（Editor 的「放映」按钮）。不重复实现陷阱逻辑。
+  const containerRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, containerRef, containerRef);
   const [size, setSize] = useState({
     w: window.innerWidth,
     h: window.innerHeight,
@@ -107,7 +112,12 @@ export function PresentationMode({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black"
+      ref={containerRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("editor.present")}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black outline-none"
       style={{ cursor: "default" }}
     >
       {/* 幻灯片 */}

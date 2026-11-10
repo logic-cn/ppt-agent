@@ -24,6 +24,8 @@ import {
 } from "@/services/generation/topic-intent";
 import { researchTopic } from "@/services/research";
 import { useGenerationFollowStore } from "@/store/generation-follow";
+import { useToastStore } from "@/store/toast";
+import { LocalModelGateCard } from "./local-model-gate-card";
 import { withAppLanguage } from "@/services/generation/generation-options";
 import { semanticRoleToLayout } from "@/types/page-plan";
 import type { GenerationOptions } from "@/types/generation";
@@ -85,6 +87,7 @@ export function ChatPanel() {
   const [showGenOptions, setShowGenOptions] = useState(false);
   const [genOptions, setGenOptions] = useState<GenerationOptions>({});
   const qualityReport = useQualityStore((s) => s.report);
+  const addToast = useToastStore((s) => s.add);
 
   const copyMessage = async (id: string, content: string) => {
     try {
@@ -376,6 +379,9 @@ export function ChatPanel() {
 
           let slides;
           let streamed = false;
+          // P0-7：隔离模式下失败页没有 svg。首屏门/自动命名都假设「生成后
+          // deck 完整」，这里记录失败页，供下方分支做防御。
+          let failedPages: number[] = [];
           try {
             slides = await runJob(
               {
@@ -464,6 +470,21 @@ export function ChatPanel() {
                       useGenerationFollowStore.getState().setGeneratingIndex(i);
                       useDeckStore.getState().updateSlideSvgLive(i, svg);
                     },
+                    // P0-7：单页失败不再中断整份 deck。失败页用 Toast 单独
+                    // 提示页码（聊天面板是主生成路径，用户需要知道具体哪页
+                    // 没出来、可以单独重画），其余页照常产出。
+                    isolatePageFailures: true,
+                    onPageError: (pageIndex, error, keptOldSvg) => {
+                      failedPages = [...failedPages, pageIndex];
+                      if (job.signal.aborted) return;
+                      addToast({
+                        type: "warning",
+                        title: t("gen.pageFailed", { page: pageIndex + 1 }),
+                        message: keptOldSvg
+                          ? undefined
+                          : error.message || t("chat.unknownError"),
+                      });
+                    },
                   },
                 );
                 return { slides: newDeck.slides, streamed };
@@ -493,10 +514,13 @@ export function ChatPanel() {
             // 流式路径：内容已在 deck，仅做质量检查/首屏门/命名
             runQualityCheck(genOptions.pageCount, researchSourceText);
             const currentDeck = useDeckStore.getState().deck!;
-            const gate = runFirstPageGate(
-              currentDeck,
-              deck?.design ?? DEFAULT_DESIGN,
-            );
+            // 防御（P0-7）：首屏页本身没生成出来时跳过首屏风格门——
+            // 拿一张没有 svg 的占位页做风格检查只会产出误导性的 hard 告警，
+            // 用户真正需要看到的是「第 1 页生成失败」那条 Toast。
+            const firstPageFailed = failedPages.includes(0);
+            const gate = firstPageFailed
+              ? []
+              : runFirstPageGate(currentDeck, deck?.design ?? DEFAULT_DESIGN);
             const hardMsgs = gate
               .filter((f) => f.severity === "hard")
               .map((f) =>
@@ -524,11 +548,11 @@ export function ChatPanel() {
             await replaceSlides(generatedSlides);
             runQualityCheck(genOptions.pageCount, researchSourceText);
             // 首屏风格锚点：仅检查首屏，hard 问题以横幅提示，不阻断生成
+            // 防御（P0-7）：首屏失败时跳过——占位页没有 svg，风格检查无意义
             const design = deck.design ?? DEFAULT_DESIGN;
-            const gate = runFirstPageGate(
-              useDeckStore.getState().deck!,
-              design,
-            );
+            const gate = failedPages.includes(0)
+              ? []
+              : runFirstPageGate(useDeckStore.getState().deck!, design);
             const hardMsgs = gate
               .filter((f) => f.severity === "hard")
               .map((f) =>
@@ -744,7 +768,16 @@ export function ChatPanel() {
         }
       />
 
-      <div className="flex-1 overflow-auto px-4 py-2 text-sm">
+      {/* 读屏播报区：消息列表用 role="log" + polite。
+          流式 token 逐字追加会反复触发播报，故用 polite（不打断当前朗读），
+          且仅播报「新增消息」而非每次文本变更（aria-relevant=additions）。 */}
+      <div
+        className="flex-1 overflow-auto px-4 py-2 text-sm"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions"
+        aria-label={t("chat.assistantTitle")}
+      >
         <div className="space-y-3">
           {qualityReport && (
             <QualityReport
@@ -841,8 +874,11 @@ export function ChatPanel() {
             </div>
           ))}
           {loading && (
-            <div className="flex items-center gap-2 text-text-muted">
-              <Loader2 className="h-4 w-4 animate-spin" />
+            <div
+              className="flex items-center gap-2 text-text-muted"
+              role="status"
+            >
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               {t("chat.thinking")}
             </div>
           )}
@@ -852,6 +888,14 @@ export function ChatPanel() {
 
       {/* 本地模型逐 token 实时输出（仅生成期间可见） */}
       <LocalLiveOutput />
+
+      {/* 生成阶段的读屏播报（视觉隐藏）：assistantMessage 是长文本，
+          不适合做 assertive；这里只播报「阶段变化」，并经 500ms 节流，
+          避免逐 token 更新把读屏刷屏。 */}
+      <GenerationAnnouncer announce={loading ? t("chat.thinking") : ""} />
+
+      {/* 本地模型门控卡片（下载/取消/换档位/改用外部模型） */}
+      <LocalModelGateCard />
 
       {/* 生成前参数控制（场景/语气/密度/受众/图表/页数） */}
       <GenerationOptionsBar
@@ -937,6 +981,37 @@ function LocalLiveOutput() {
       >
         {partial}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 生成阶段播报区（视觉隐藏）：单独一个 role="status" 的 live region。
+ *
+ * 为什么不直接把消息列表设为 assertive：助手回复是长段落且流式追加，
+ * assertive 会打断读屏正在朗读的内容并反复重播。这里只播报「阶段变化」，
+ * 并把文本更新节流到 500ms，避免高频更新把读屏刷屏。
+ */
+function GenerationAnnouncer({ announce }: { announce: string }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!announce) {
+      setText("");
+      return;
+    }
+    // 首次立即播报，之后 500ms 节流
+    setText(announce);
+    const timer = setTimeout(() => setText(announce), 500);
+    return () => clearTimeout(timer);
+  }, [announce]);
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="sr-only"
+    >
+      {text}
     </div>
   );
 }

@@ -88,6 +88,8 @@ export const zh: Record<TranslationKey, string> = {
   "model.gateDesc":
     "约 {size}，仅需一次；下载完成后完全离线可用。你也可以改为接入外部大模型。",
   "model.gateSwitch": "改用外部大模型",
+  "model.switchToLight": "换极速档（约 0.64 GB）",
+  "model.switchToStandard": "换标准档（约 1.45 GB）",
   "model.attributions":
     "本地模型：MiniCPM5（OpenBMB，Apache-2.0 协议）；推理引擎：llama.cpp（MIT 协议）。",
 
@@ -100,6 +102,11 @@ export const zh: Record<TranslationKey, string> = {
   "settings.upToDate": "已是最新版本",
   "settings.updateAvailable": "发现新版本 {version}",
   "settings.installUpdate": "下载并安装",
+  "settings.exportDiagnostics": "导出诊断信息",
+  "settings.exportDiagnosticsHint":
+    "收集版本、系统信息与最近日志（已自动脱敏，不含 API Key），用于反馈问题。",
+  "settings.exportDiagnosticsSuccess": "诊断信息已保存到 {path}",
+  "settings.exportDiagnosticsFailed": "导出诊断信息失败：{message}",
   "settings.installingUpdate": "正在下载 {percent}%",
   "settings.updateInstalled": "更新已安装，重启应用后生效",
   "settings.updateUnsupported": "自动更新仅在桌面端可用",
@@ -119,7 +126,7 @@ export const zh: Record<TranslationKey, string> = {
   "home.stepAdjustOutlineDesc": "左侧拖拽排序、编辑标题、切换页面布局",
   "home.stepExportDesc": "预览满意后，点击「导出 PPT」下载 .pptx 文件",
   "home.apiKeyHint":
-    "💡 提示：先去设置页填写你的 API Key，才能使用 AI 生成功能",
+    "💡 开箱即用：内置端侧小模型无需任何 API Key，首次生成时自动下载模型即可。想用更强的模型可去设置页接入外部大模型。",
   "home.deleteProject": "删除项目",
   "home.deleteProjectConfirm": "确定要删除这个项目吗？此操作不可撤销。",
   "home.importProject": "导入项目 JSON",
@@ -219,6 +226,10 @@ export const zh: Record<TranslationKey, string> = {
   "editor.present": "演示",
   "editor.qualityBlockExport": "存在严重质量问题，请先修复后再导出",
   "editor.qualityNotMet": "质量未达标",
+  "editor.exportAnywayTitle": "仍要导出吗？",
+  "editor.exportAnywayMessage":
+    "当前 deck 有 {n} 项严重质量问题，导出的文件可能需要你在 PowerPoint 里手动修补。",
+  "editor.exportAnywayConfirm": "仍然导出",
   "editor.structureHint": "结构提示：{issues}（仍可导出）",
   "editor.taskList": "任务列表",
   "editor.clearCompleted": "清除已完成",
@@ -243,6 +254,10 @@ export const zh: Record<TranslationKey, string> = {
   "preview.imagePlaceholder": "图片占位",
   "chat.stopGenerating": "停止生成",
   "editor.previewPlaceholder": "生成大纲后将在此预览",
+  "editor.loadFailedFuture":
+    "这个项目由更新版本的应用创建（数据版本 {version}），当前版本打不开。请升级应用后再试；项目文件本身没有丢失。",
+  "editor.loadFailedCorrupted":
+    "项目文件无法解析，可能已损坏。文件仍在应用数据目录中，未被删除。",
   "editor.expandAiPanel": "展开 AI 面板",
   "editor.deleteConfirmMessage": "确定要删除「{title}」吗？此操作不可撤销。",
 
@@ -585,6 +600,7 @@ export const zh: Record<TranslationKey, string> = {
     "同排 {count} 张卡片间距不均（最大/最小差 {percent}%），请等分 x 间距",
   "quality.deck.missingCover": "第一页不是封面布局或标题为空",
   "quality.deck.missingClosing": "最后一页不是结尾布局",
+  "quality.deck.emptyTitle": "第 {page} 页标题为空",
   "quality.deck.duplicateTitle": "标题「{title}」与其他页面重复",
   "quality.deck.tooManyBullets":
     "页面「{title}」一级要点超过 7 条（共 {count} 条）",
@@ -717,6 +733,11 @@ export const zh: Record<TranslationKey, string> = {
   "gen.fallbackPageTitle": "{deckTitle}（第 {page} 页）",
   "gen.redrawIntent": "重画该页内容",
   "gen.pageTimeout": "第 {page} 页生成超时（{seconds} 秒），已跳过",
+  // 单页失败隔离（P0-7）：失败页不中断整份 deck，但必须让用户看见
+  "gen.pageFailed": "第 {page} 页生成失败，已保留原内容，可稍后重画",
+  "gen.pagesFailed":
+    "有 {count} 页（第 {pages} 页）生成失败，已保留原内容，可稍后单独重画",
+  "gen.pagesFailedTitle": "部分页面未生成",
 
   // ---- 导入器用户可见文案 ----
   "import.warnUnsupportedProtocol": "不支持的协议: {protocol}",

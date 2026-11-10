@@ -70,8 +70,10 @@ function renderHome() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks 不会还原 mock 实现，显式复位默认值，避免用例间泄漏
+  vi.mocked(listDecks).mockResolvedValue([]);
   useToastStore.setState({ toasts: [] });
-  useProjectStore.setState({ recent: [], loading: false });
+  useProjectStore.setState({ recent: [], loading: false, loadError: null });
   useDeckStore.setState({ deck: null, past: [], future: [], dirty: false });
 });
 
@@ -108,6 +110,37 @@ describe("Home 项目入口", () => {
         "/editor/new-import?import=1",
       ),
     );
+  });
+});
+
+describe("Home 项目列表加载失败", () => {
+  it("加载失败时显示错误与重试入口，且不渲染空状态", async () => {
+    vi.mocked(listDecks).mockRejectedValue(new Error("磁盘不可读"));
+    renderHome();
+
+    // 错误原因必须可见（此前被 catch 吞掉，用户以为项目丢了）
+    expect(await screen.findByText("磁盘不可读")).toBeTruthy();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /重试/ })).toBeTruthy();
+
+    // 关键断言：失败不能被渲染成「还没有项目」的空状态
+    expect(screen.queryByText("快速开始")).toBeNull();
+  });
+
+  it("点击重试会重新拉取列表，成功后渲染项目并清除错误态", async () => {
+    vi.mocked(listDecks)
+      .mockRejectedValueOnce(new Error("磁盘不可读"))
+      .mockResolvedValueOnce([meta]);
+    renderHome();
+
+    const retry = await screen.findByRole("button", { name: /重试/ });
+    expect(useProjectStore.getState().loadError).toBe("磁盘不可读");
+
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(screen.getByText("待删除项目")).toBeTruthy());
+    expect(useProjectStore.getState().loadError).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

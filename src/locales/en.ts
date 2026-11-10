@@ -87,6 +87,8 @@ export const en = {
   "model.gateDesc":
     "About {size} once; fully offline afterwards. You can also connect an external LLM instead.",
   "model.gateSwitch": "Use an external LLM instead",
+  "model.switchToLight": "Switch to Lite (~0.64 GB)",
+  "model.switchToStandard": "Switch to Standard (~1.45 GB)",
   "model.attributions":
     "Local model: MiniCPM5 (OpenBMB, Apache-2.0); inference engine: llama.cpp (MIT).",
 
@@ -99,6 +101,11 @@ export const en = {
   "settings.upToDate": "You are on the latest version",
   "settings.updateAvailable": "New version {version} available",
   "settings.installUpdate": "Download & install",
+  "settings.exportDiagnostics": "Export diagnostics",
+  "settings.exportDiagnosticsHint":
+    "Collects version, system info and recent logs (auto-redacted, no API keys) for bug reports.",
+  "settings.exportDiagnosticsSuccess": "Diagnostics saved to {path}",
+  "settings.exportDiagnosticsFailed": "Failed to export diagnostics: {message}",
   "settings.installingUpdate": "Downloading {percent}%",
   "settings.updateInstalled": "Update installed — restart the app to apply",
   "settings.updateUnsupported":
@@ -122,7 +129,7 @@ export const en = {
   "home.stepExportDesc":
     'After previewing, click "Export PPT" to download the .pptx file',
   "home.apiKeyHint":
-    "💡 Tip: go to Settings and enter your API Key first to use AI generation",
+    "💡 Ready to use: the built-in on-device model needs no API key — it downloads automatically on first generation. Want a stronger model? Connect an external one in Settings.",
   "home.deleteProject": "Delete Project",
   "home.deleteProjectConfirm":
     "Are you sure you want to delete this project? This action cannot be undone.",
@@ -234,6 +241,10 @@ export const en = {
   "editor.qualityBlockExport":
     "Serious quality issues exist. Fix them before exporting.",
   "editor.qualityNotMet": "Quality not met",
+  "editor.exportAnywayTitle": "Export anyway?",
+  "editor.exportAnywayMessage":
+    "This deck has {n} serious quality issue(s). The exported file may need manual touch-ups in PowerPoint.",
+  "editor.exportAnywayConfirm": "Export anyway",
   "editor.structureHint": "Structure hint: {issues} (export allowed)",
   "editor.taskList": "Task list",
   "editor.clearCompleted": "Clear completed",
@@ -259,6 +270,10 @@ export const en = {
   "chat.stopGenerating": "Stop generating",
   "editor.previewPlaceholder":
     "The preview will appear here once an outline is generated",
+  "editor.loadFailedFuture":
+    "This project was created by a newer version of the app (data version {version}). Please upgrade to open it — the project file itself is intact.",
+  "editor.loadFailedCorrupted":
+    "This project file could not be parsed and may be corrupted. The file is still in the app data directory and has not been deleted.",
   "editor.expandAiPanel": "Expand AI panel",
   "editor.deleteConfirmMessage":
     'Are you sure you want to delete "{title}"? This action cannot be undone.',
@@ -620,6 +635,7 @@ export const en = {
   "quality.deck.missingCover":
     "The first page is not a cover layout, or its title is empty",
   "quality.deck.missingClosing": "The last page is not a closing layout",
+  "quality.deck.emptyTitle": "Page {page} has an empty title",
   "quality.deck.duplicateTitle":
     "Title “{title}” is duplicated on another page",
   "quality.deck.tooManyBullets":
@@ -759,6 +775,13 @@ export const en = {
   "gen.fallbackPageTitle": "{deckTitle} (Page {page})",
   "gen.redrawIntent": "Redraw this page",
   "gen.pageTimeout": "Page {page} generation timed out ({seconds}s), skipped",
+  // Per-page failure isolation (P0-7): a failed page must not abort the deck,
+  // but the user still has to see it.
+  "gen.pageFailed":
+    "Page {page} failed to generate. Existing content was kept — you can redraw it later.",
+  "gen.pagesFailed":
+    "{count} pages (page {pages}) failed to generate. Existing content was kept — you can redraw them individually later.",
+  "gen.pagesFailedTitle": "Some pages were not generated",
 
   // ---- Importer user-facing strings ----
   "import.warnUnsupportedProtocol": "Unsupported protocol: {protocol}",

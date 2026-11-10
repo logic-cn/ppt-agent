@@ -48,6 +48,7 @@ import { useQualityStore } from "@/store/quality";
 import { checkDeckQuality, hasHardError } from "@/services/quality";
 import { localizeFinding } from "@/services/quality/message-i18n";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import { PresentationMode } from "@/components/presentation-mode";
 import { resolveTheme } from "@/themes";
 import type { Deck } from "@/types/deck";
@@ -66,6 +67,7 @@ export default function Editor() {
   const t = useT();
   const isNew = params.get("new") === "1";
   const deck = useDeckStore((s) => s.deck);
+  const loadFailure = useDeckStore((s) => s.loadFailure);
   const load = useDeckStore((s) => s.load);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
@@ -90,6 +92,12 @@ export default function Editor() {
   // 检查器 tab 受控于编辑器：质量门禁 chip 可一键跳到 AI tab 查看报告
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("ai");
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  // 质量门 hard 阻断时的「仍然导出」二次确认：
+  // 原先按钮直接 disabled，用户遇到 hard 项就完全拿不到 pptx（无逃生门）。
+  // 硬门仍要拦住误操作，但不该把用户彻底锁死——改为确认后放行。
+  const [exportAnywayConfirm, setExportAnywayConfirm] = useState(false);
+  // 本地模型门控卡片的「改用外部大模型」需要就地打开设置，否则那个按钮是死入口
+  const [modelSettingsOpen, setModelSettingsOpen] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [jobPanelOpen, setJobPanelOpen] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
@@ -107,6 +115,36 @@ export default function Editor() {
   // 手动新建/手动编辑的 deck（无模板规则、无生成报告）放宽首尾结构校验；
   // AI 生成与模板流程仍走 hard 门禁
   const relaxedStructure = pendingRules === null && qualityReport === null;
+  // ---- 质量检查触发频率优化 ----
+  // checkDeckQuality 只读取 deck.design 与每页的结构化内容（标题/版式/要点/
+  // 图表/配图/备注/svg），不读 updatedAt 等元数据。因此用它真正依赖的东西当
+  // 触发条件，而不是整个 deck 引用：
+  // - 非流式：slides 数组或 design 换了引用才重算。纯元数据变更（updatedAt、
+  //   防抖落盘回写）不再触发全量重算。
+  // - 流式生成：SVG 逐页上屏是中间态，此时不看 slides 引用，只按「结构化内容
+  //   签名」判断，逐页上屏不再重算（原先 20 页约 210 次全量扫描）。
+  // - 生成结束（generatingIndex 归 null）后回到非流式路径并补算一次，
+  //   最终结论与优化前一致。
+  const streaming = generatingIndex != null;
+  // 仅序列化结构化字段（不含 svg 大字符串），代价可控
+  const streamingKey = useMemo(() => {
+    if (!streaming || !deck) return "";
+    return JSON.stringify(
+      deck.slides.map((s) => [
+        s.id,
+        s.layout,
+        s.title,
+        s.subtitle ?? null,
+        s.bullets ?? null,
+        s.items ?? null,
+        s.chart ?? null,
+        s.image ?? null,
+        s.notes ?? null,
+      ]),
+    );
+  }, [streaming, deck]);
+  const slidesDep = streaming ? null : (deck?.slides ?? null);
+  const designDep = deck?.design ?? null;
   const liveFindings = useMemo(
     () =>
       deck
@@ -115,13 +153,22 @@ export default function Editor() {
             relaxedStructure,
           })
         : [],
-    [deck, pendingRules, relaxedStructure],
+    // 有意不用 deck 引用作为依赖：它每次都换新，而质量结论只由下面这些决定。
+    // 流式期间 slidesDep 恒为 null，故不随逐页 SVG 上屏重算。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slidesDep, designDep, streamingKey, pendingRules, relaxedStructure],
   );
   // 导出前质量门：存在 hard 即阻断导出；生成报告与实时检查取并集
   const hasHard = useMemo(() => {
     const liveHard = hasHardError(liveFindings);
     const reportHard = qualityReport ? hasHardError(qualityReport) : false;
     return liveHard || reportHard;
+  }, [liveFindings, qualityReport]);
+  // 硬门项数（用于「仍然导出」确认弹窗告知用户代价）
+  const hardCount = useMemo(() => {
+    const count = (list: typeof liveFindings) =>
+      list.filter((f) => f.severity === "hard").length;
+    return count(liveFindings) + (qualityReport ? count(qualityReport) : 0);
   }, [liveFindings, qualityReport]);
   // 手动 deck 的结构缺失项：以软提示展示缺失内容，但不阻断导出
   const structureHints = useMemo(
@@ -191,6 +238,15 @@ export default function Editor() {
     void useCustomPalettes.getState().load();
   }, []);
 
+  // 门控卡片通过事件请求打开设置（聊天面板与设置对话框分处两个组件树，
+  // 用事件避免把 setState 层层往下传）
+  useEffect(() => {
+    const onOpenSettings = () => setModelSettingsOpen(true);
+    window.addEventListener("ppt-agent:open-settings", onOpenSettings);
+    return () =>
+      window.removeEventListener("ppt-agent:open-settings", onOpenSettings);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const d = useDeckStore.getState().deck;
@@ -211,18 +267,34 @@ export default function Editor() {
     if (!id) return;
     load(id)
       .then(() => {
-        const current = useDeckStore.getState().deck;
-        if (!current && !isNew) {
+        const { deck: current, loadFailure } = useDeckStore.getState();
+        if (current || isNew) return;
+        // 关键区分：只有「文件真的不存在」才自动新建项目。
+        // 版本过高 / 文件损坏时数据还在，自动新建等于把用户的项目静默替换掉，
+        // 而且会改写 URL——用户回到首页也找不回原来那个项目了。
+        if (loadFailure && loadFailure.kind !== "missing") {
           addToast({
             type: "error",
             title: t("editor.projectNotFound"),
-            message: t("editor.projectNotFoundMessage"),
+            message:
+              loadFailure.kind === "futureVersion"
+                ? t("editor.loadFailedFuture", {
+                    version: loadFailure.version ?? "?",
+                  })
+                : t("editor.loadFailedCorrupted"),
+            duration: 10000,
           });
-          const deckStore = useDeckStore.getState();
-          void deckStore.createDeck().then((d) => {
-            window.history.replaceState(null, "", `/editor/${d.id}?new=1`);
-          });
+          return; // 不新建、不改写 URL：让用户看到失败原因后自己决定
         }
+        addToast({
+          type: "error",
+          title: t("editor.projectNotFound"),
+          message: t("editor.projectNotFoundMessage"),
+        });
+        const deckStore = useDeckStore.getState();
+        void deckStore.createDeck().then((d) => {
+          window.history.replaceState(null, "", `/editor/${d.id}?new=1`);
+        });
       })
       .catch((e) => {
         addToast({
@@ -406,6 +478,16 @@ export default function Editor() {
         message: (e as Error).message,
       });
     }
+  };
+
+  /** 硬门拦截时先问一次，确认后走强制导出（不经过 hasHard 检查） */
+  const requestExport = () => {
+    if (!deck || deck.slides.length === 0) return;
+    if (hasHard) {
+      setExportAnywayConfirm(true);
+      return;
+    }
+    void handleExport();
   };
 
   const handleExport = async () => {
@@ -749,9 +831,9 @@ export default function Editor() {
           )}
           <Button
             variant="primary"
-            onClick={handleExport}
+            onClick={requestExport}
             loading={exporting}
-            disabled={!deck || deck.slides.length === 0 || hasHard}
+            disabled={!deck || deck.slides.length === 0}
             title={
               hasHard ? t("editor.qualityBlockExport") : t("common.exportPpt")
             }
@@ -918,8 +1000,25 @@ export default function Editor() {
               generatingIndex={generatingIndex}
             />
           ) : (
-            <div className="flex flex-1 items-center justify-center text-text-muted">
-              {t("editor.previewPlaceholder")}
+            <div className="flex flex-1 items-center justify-center px-6 text-center text-text-muted">
+              {loadFailure ? (
+                // 加载失败必须与「项目本来就是空的」区分开：数据还在，只是打不开。
+                // 否则用户会以为项目丢了，甚至去做无意义的重复导入。
+                <div role="alert" className="max-w-md space-y-1">
+                  <p className="font-medium text-danger">{t("common.error")}</p>
+                  <p className="text-sm leading-6">
+                    {loadFailure.kind === "futureVersion"
+                      ? t("editor.loadFailedFuture", {
+                          version: loadFailure.version ?? "?",
+                        })
+                      : loadFailure.kind === "corrupted"
+                        ? t("editor.loadFailedCorrupted")
+                        : t("editor.previewPlaceholder")}
+                  </p>
+                </div>
+              ) : (
+                t("editor.previewPlaceholder")
+              )}
             </div>
           )}
         </main>
@@ -971,6 +1070,22 @@ export default function Editor() {
       )}
 
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <SettingsDialog
+        open={modelSettingsOpen}
+        onClose={() => setModelSettingsOpen(false)}
+      />
+      {/* 硬门逃生门：确认后强制导出，避免用户被永久锁死拿不到 pptx */}
+      <ConfirmDialog
+        open={exportAnywayConfirm}
+        title={t("editor.exportAnywayTitle")}
+        message={t("editor.exportAnywayMessage", { n: hardCount })}
+        confirmText={t("editor.exportAnywayConfirm")}
+        onConfirm={() => {
+          setExportAnywayConfirm(false);
+          void handleExport();
+        }}
+        onCancel={() => setExportAnywayConfirm(false)}
+      />
       <ConfirmDialog
         open={deleteConfirm}
         title={t("editor.deleteProject")}
