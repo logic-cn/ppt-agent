@@ -6,6 +6,7 @@ import { buildTemplateGenerationContext } from "@/presets/template-context";
 import { getPresetDisplay } from "@/presets/display";
 import { withAppLanguage } from "@/services/generation/generation-options";
 import { useSettingsStore } from "@/store/settings";
+import { useToastStore } from "@/store/toast";
 import type { DeckPreset } from "@/types/preset";
 import type { Deck, Slide } from "@/types/deck";
 import { useT } from "@/hooks/use-page-t";
@@ -26,6 +27,7 @@ interface Props {
 export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
   const t = useT();
   const lang = useSettingsStore((s) => s.settings.lang);
+  const addToast = useToastStore((s) => s.add);
   const [preset, setPreset] = useState<DeckPreset | null>(null);
   const [topic, setTopic] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -100,6 +102,9 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
       } as unknown as Deck;
       const templateCtx =
         buildTemplateGenerationContext(preset.id) ?? undefined;
+      // P0-7：单页失败不中断整份模板生成。模板页数固定且较少，用一条
+      // 汇总 Toast 提示（逐页弹会瞬间刷屏），失败页保留占位留待重画。
+      const failedPages: number[] = [];
       const newDeck = await buildDeckSvgs(tempDeck, preset.design, {
         topic: topic.trim(),
         pageCount: Math.max(preset.slides.length, 1),
@@ -107,7 +112,26 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
         // 模板声明的默认生成选项（场景/语气等）随 options 注入提示词
         options: withAppLanguage(templateCtx?.defaultOptions ?? {}, lang),
         signal: controller.signal,
+        isolatePageFailures: true,
+        onPageError: (pageIndex) => {
+          failedPages.push(pageIndex);
+        },
       });
+      if (failedPages.length > 0 && !controller.signal.aborted) {
+        const pages = failedPages
+          .slice()
+          .sort((a, b) => a - b)
+          .map((i) => i + 1)
+          .join("、");
+        addToast({
+          type: "warning",
+          title: t("gen.pagesFailedTitle"),
+          message: t("gen.pagesFailed", {
+            count: failedPages.length,
+            pages,
+          }),
+        });
+      }
       const slides = newDeck.slides;
       await onGenerate({ preset, topic: topic.trim(), slides });
       setPreset(null);
