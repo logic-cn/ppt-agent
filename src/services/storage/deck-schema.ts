@@ -1,7 +1,9 @@
 import { z } from "zod/v4";
 import { NARRATIVE_MODE_IDS, VISUAL_STYLE_IDS } from "@/types/design";
 import { SLIDE_LAYOUTS } from "@/types/layouts";
+import { PLAN_CHART_TYPES } from "@/types/chart";
 import { IMAGE_SOURCES } from "@/types/deck";
+import type { Deck, Slide } from "@/types/deck";
 
 export const CURRENT_DECK_VERSION = 2;
 
@@ -48,7 +50,7 @@ const slideElementSchema = z.object({
 });
 
 const chartSpecSchema = z.object({
-  type: z.enum(["bar", "pie", "line", "doughnut"]),
+  type: z.enum(PLAN_CHART_TYPES),
   title: z.string().optional(),
   data: z.array(z.object({ label: z.string(), value: z.number() })),
 });
@@ -117,6 +119,36 @@ export const deckSchema = z.object({
 });
 
 export type ValidDeck = z.infer<typeof deckSchema>;
+export type ValidSlide = z.infer<typeof slideSchema>;
+
+/**
+ * 编译期守卫：schema 必须覆盖手写类型 `Deck` / `Slide` 的**每一个字段**。
+ *
+ * 为什么需要它：`storage.ts` 用 `as unknown as Deck` 把 Zod 结果转成手写类型，
+ * 这条强转让两者之间没有任何编译期关联。历史上 `slide.svg` 加进 `types/deck.ts`
+ * 后忘了同步 `slideSchema` 与 `deck-repair.ts`，结果每次重新打开项目都静默丢光
+ * 全部 SVG，而 `tsc --noEmit` 依然干净、873 个测试依然全绿。
+ *
+ * 这两个断言把「加字段忘了改 schema」变成编译错误：
+ *   - 给 `Deck`/`Slide` 加字段但没加进 schema  → `Exclude<...>` 不为 never → 报错
+ *   - 报错信息里会直接列出漏掉的字段名
+ *
+ * 注意方向：只要求 schema 覆盖手写类型（= 不漏字段），不要求反向相等，
+ * 因为 schema 允许出现手写类型还没消费的字段（例如未来的迁移中间态）。
+ */
+type AssertSchemaCovers<
+  Model,
+  Schema,
+  Missing = Exclude<keyof Model, keyof Schema>,
+> = [Missing] extends [never] ? true : { __missingInSchema: Missing };
+
+/** 若此处报错，说明 `Deck` 里有字段没写进 `deckSchema` */
+export const DECK_SCHEMA_COVERS_MODEL: AssertSchemaCovers<Deck, ValidDeck> =
+  true;
+
+/** 若此处报错，说明 `Slide` 里有字段没写进 `slideSchema` */
+export const SLIDE_SCHEMA_COVERS_MODEL: AssertSchemaCovers<Slide, ValidSlide> =
+  true;
 
 export interface DeckParseResult {
   success: boolean;
@@ -125,4 +157,6 @@ export interface DeckParseResult {
   warnings?: string[];
   migrated?: boolean;
   futureVersion?: boolean;
+  /** futureVersion 时文件里的版本号 */
+  futureVersionNumber?: number;
 }

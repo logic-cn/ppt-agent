@@ -111,3 +111,47 @@ describe("parseStoredDeck", () => {
     expect(result.error).toBeDefined();
   });
 });
+
+/**
+ * 端到端回归：SVG 设计真相必须能完整走通「序列化 → parseStoredDeck」这条
+ * 每次打开项目的必经链路。
+ *
+ * 单测 `deck-repair.test.ts` 守的是 repairDeck 本身；这里守的是真正的加载
+ * 入口（parseStoredDeck = JSON.parse → migrate → repair → zod safeParse）。
+ * 两处都过才算「重开项目不丢 SVG」成立——中间任何一环把字段吃掉都会在这里暴露。
+ */
+describe("parseStoredDeck 保留 X1 SVG 设计真相（端到端）", () => {
+  const design = {
+    mode: "pyramid",
+    visualStyle: "swiss-minimal",
+    palette: "business-blue",
+  };
+
+  it("加载后 slide.svg / svgStale 与 deck 级放映设置都还在", () => {
+    const svg =
+      '<svg viewBox="0 0 1280 720"><text x="10" y="20">标题</text></svg>';
+    const stored = {
+      id: "deck-1",
+      version: 2,
+      title: "测试项目",
+      design,
+      transition: "slide",
+      entranceAnimation: true,
+      slides: [
+        { id: "s1", layout: "cover", title: "封面", svg, svgStale: true },
+        { id: "s2", layout: "content", title: "正文" },
+      ],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+
+    const result = parseStoredDeck(JSON.stringify(stored));
+
+    expect(result.success).toBe(true);
+    expect(result.data?.slides[0].svg).toBe(svg);
+    expect(result.data?.slides[0].svgStale).toBe(true);
+    expect(result.data?.slides[1].svg).toBeUndefined();
+    expect(result.data?.transition).toBe("slide");
+    expect(result.data?.entranceAnimation).toBe(true);
+  });
+});

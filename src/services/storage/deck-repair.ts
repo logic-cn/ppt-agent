@@ -48,6 +48,15 @@ export function repairDeck(input: unknown): RepairResult {
     };
   }
 
+  // 放映效果：转场与入场动画是 deck 级设置，导出时 applyEffects 会用到。
+  // 与 svg 同理，重建白名单时漏掉就会在重新打开项目后静默丢失。
+  if (typeof deck.transition === "string") {
+    repaired.transition = deck.transition as ValidDeck["transition"];
+  }
+  if (typeof deck.entranceAnimation === "boolean") {
+    repaired.entranceAnimation = deck.entranceAnimation;
+  }
+
   if (!isDesignLock(deck.design)) {
     warnings.push("缺少 design，已回退到默认设计");
   }
@@ -115,6 +124,13 @@ function repairSlide(
     repaired.sourceRefs =
       slide.sourceRefs as ValidDeck["slides"][number]["sourceRefs"];
   }
+
+  // X1 链路的设计真相：svg 是预览与导出的唯一真相源，必须原样保留。
+  // 漏掉这里会让每次重新打开项目都静默丢掉全部 SVG，导出退回 render-ir
+  // 旧链路（预览/导出分裂），随后自动保存还会把残缺 deck 覆盖写盘。
+  // 只接受字符串，避免把非字符串脏数据带进 schema。
+  if (typeof slide.svg === "string") repaired.svg = slide.svg;
+  if (typeof slide.svgStale === "boolean") repaired.svgStale = slide.svgStale;
 
   return repaired;
 }
