@@ -239,6 +239,22 @@ pub async fn model_download(
     app: AppHandle,
     opts: DownloadOptions,
 ) -> Result<DownloadResult, String> {
+    // 把最终失败统一记一条日志：下载失败是用户可见的「模型下载失败」弹窗来源，
+    // 但内部错误链（换源、校验失败、断点复核）此前完全不可见。
+    let result = model_download_inner(app, opts);
+    match result.await {
+        Ok(ok) => Ok(ok),
+        Err(e) => {
+            crate::observability::log_error(&format!("模型下载失败: {e}"));
+            Err(e)
+        }
+    }
+}
+
+async fn model_download_inner(
+    app: AppHandle,
+    opts: DownloadOptions,
+) -> Result<DownloadResult, String> {
     if opts.urls.is_empty() {
         return Err("下载地址列表为空".into());
     }

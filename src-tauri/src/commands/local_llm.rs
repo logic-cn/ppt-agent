@@ -121,6 +121,9 @@ pub async fn local_llm_load(
 ) -> Result<LoadStatus, String> {
     let path = PathBuf::from(&model_path);
     if !path.exists() {
+        crate::observability::log_error(&format!(
+            "local_llm_load 失败：模型文件不存在 {model_path}"
+        ));
         return Err(format!("模型文件不存在: {model_path}"));
     }
     let _guard = state.generation.lock().await;
@@ -132,8 +135,16 @@ pub async fn local_llm_load(
         LlamaModel::load_from_file(b, &load_path, &LlamaModelParams::default())
     })
     .await
-    .map_err(|e| format!("模型加载任务失败: {e}"))?
-    .map_err(|e| format!("模型加载失败: {e}"))?;
+    .map_err(|e| {
+        crate::observability::log_error(&format!("local_llm_load 任务失败: {e}"));
+        format!("模型加载任务失败: {e}")
+    })?
+    .map_err(|e| {
+        crate::observability::log_error(&format!(
+            "local_llm_load 失败（路径 {model_path}, ctx={ctx_size}）: {e}"
+        ));
+        format!("模型加载失败: {e}")
+    })?;
 
     *state.model.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(model));
     *state.model_path.lock().unwrap_or_else(|e| e.into_inner()) =
