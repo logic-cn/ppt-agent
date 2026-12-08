@@ -92,7 +92,10 @@ export function BulletsEditor({ bullets, onChange }: Props) {
     <div className="space-y-1.5">
       {rows.map(({ node, path, depth }) => {
         const value = drafts[node.id] ?? node.text;
-        const indentable = canIndent(depth) && path.length > 0;
+        const hasChildren = (node.children?.length ?? 0) > 0;
+        // 缩进会把整棵子树一起拖下去，所以带子节点的要点不能缩进——
+        // 只看深度会让按钮「可点但什么也不做」（indentBullet 会静默拒绝）。
+        const indentable = canIndent(depth) && path.length > 0 && !hasChildren;
         const canAddChild = depth < MAX_BULLET_DEPTH;
         return (
           <div

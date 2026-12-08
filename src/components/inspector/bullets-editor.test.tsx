@@ -42,19 +42,43 @@ describe("BulletsEditor", () => {
     expect(next[0].level).toBe(0);
   });
 
-  it("缩进按钮把节点回传为上一个兄弟的子要点", () => {
+  it("带子节点的要点禁用缩进，叶子可缩进为上一个兄弟的子要点", () => {
     const onChange = vi.fn();
-    render(<BulletsEditor bullets={tree()} onChange={onChange} />);
-    // 第二行（B）的缩进按钮
+    // 行序：A（叶子）/ B（带子）/ B1（已在第二层）/ C（叶子）
+    render(
+      <BulletsEditor
+        bullets={[
+          { id: "a", text: "A", level: 0 },
+          {
+            id: "b",
+            text: "B",
+            level: 0,
+            children: [{ id: "b1", text: "B1", level: 1 }],
+          },
+          { id: "c", text: "C", level: 0 },
+        ]}
+        onChange={onChange}
+      />,
+    );
     const indentBtns = screen.getAllByRole("button", {
       name: "缩进（降一级）",
     });
-    fireEvent.click(indentBtns[1]);
+    // A 是第一个根节点、B 带子节点（缩进会把子树拖到超限）、B1 已在第二层
+    expect((indentBtns[0] as HTMLButtonElement).disabled).toBe(true);
+    expect((indentBtns[1] as HTMLButtonElement).disabled).toBe(true);
+    expect((indentBtns[2] as HTMLButtonElement).disabled).toBe(true);
+    // C 的上一个兄弟是 B，且 C 是叶子 → 可缩进
+    expect((indentBtns[3] as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(indentBtns[3]);
     const [next] = onChange.mock.calls[0];
-    expect(next).toHaveLength(1);
-    expect(next[0].text).toBe("A");
-    expect(next[0].children?.[0].text).toBe("B");
-    expect(next[0].children?.[0].level).toBe(1);
+    expect(next).toHaveLength(2);
+    expect(next[1].text).toBe("B");
+    expect(next[1].children?.map((c: BulletNode) => c.text)).toEqual([
+      "B1",
+      "C",
+    ]);
+    expect(next[1].children?.[1].level).toBe(1);
   });
 
   it("升级按钮把子要点提为同级", () => {

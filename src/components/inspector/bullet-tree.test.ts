@@ -93,23 +93,27 @@ describe("insert*", () => {
   });
 
   it("insertChild 在层级上限处拒绝插入", () => {
-    const deep: BulletNode[] = [
+    // 两层契约：给已在第二层的要点（path.length === MAX + 1）再挂子要点必须拒绝
+    const twoLevel: BulletNode[] = [
       {
         id: "l0",
         text: "L0",
         level: 0,
-        children: [
-          {
-            id: "l1",
-            text: "L1",
-            level: 1,
-            children: [{ id: "l2", text: "L2", level: 2 }],
-          },
-        ],
+        children: [{ id: "l1", text: "L1", level: 1 }],
       },
     ];
-    // path.length === MAX_BULLET_DEPTH 时不能再往下挂
-    expect(insertChild(deep, [0, 0, 0], makeBullet("L3"))).toEqual(deep);
+    expect(insertChild(twoLevel, [0, 0], makeBullet("L2"))).toEqual(twoLevel);
+  });
+
+  it("insertChild 允许给根节点加子要点（子深度刚好等于上限）", () => {
+    // 这里曾经被 `>=` 多拒一层：子节点深度就是 path.length，
+    // path.length === MAX_BULLET_DEPTH 仍是合法的。
+    const next = insertChild(
+      [{ id: "a", text: "A", level: 0 }],
+      [0],
+      makeBullet("A1"),
+    );
+    expect(next[0].children?.[0]).toMatchObject({ text: "A1", level: 1 });
   });
 });
 
@@ -129,22 +133,15 @@ describe("removeBullet", () => {
 });
 
 describe("indentBullet", () => {
-  it("把节点变成上一个兄弟的子要点", () => {
-    // indent([1]) 缩进的是 B：它的上一个兄弟是 A，所以 B（连同自己的 B1）
-    // 整体挂到 A 下面；C 不受影响，留在根层
-    const next = indentBullet(tree(), [1]);
+  it("把叶子缩进为上一个兄弟的子要点", () => {
+    const flat: BulletNode[] = [
+      { id: "a", text: "A", level: 0 },
+      { id: "b", text: "B", level: 0 },
+      { id: "c", text: "C", level: 0 },
+    ];
+    const next = indentBullet(flat, [1]);
     expect(shape(next)).toEqual([
-      {
-        text: "A",
-        level: 0,
-        children: [
-          {
-            text: "B",
-            level: 1,
-            children: [{ text: "B1", level: 2, children: undefined }],
-          },
-        ],
-      },
+      { text: "A", level: 0, children: [{ text: "B", level: 1 }] },
       { text: "C", level: 0, children: undefined },
     ]);
   });
@@ -160,58 +157,13 @@ describe("indentBullet", () => {
     expect(indentBullet(tree(), [0])).toEqual(tree());
   });
 
-  it("达到层级上限后拒绝缩进", () => {
-    const deep: BulletNode[] = [
-      {
-        id: "l0",
-        text: "L0",
-        level: 0,
-        children: [
-          {
-            id: "l1",
-            text: "L1",
-            level: 1,
-            children: [
-              { id: "l2a", text: "L2a", level: 2 },
-              { id: "l2b", text: "L2b", level: 2 },
-            ],
-          },
-        ],
-      },
-    ];
-    // [0,0,1] 的深度是 2，缩进会变成 3，必须拒绝
-    expect(indentBullet(deep, [0, 0, 1])).toEqual(deep);
-  });
-
-  it("根节点带三层子树时不能缩进（上限要连子树一起算）", () => {
+  it("带子节点的要点不能缩进（上限要连子树一起算）", () => {
     // 只查被移动节点自己的深度会放过这个用例：根节点 path.length=1，
-    // 「1 + 1 = 2」看起来刚好在上限内，但它拖走的子树已经占到 level 2，
-    // 缩进后最深的 B1a 会落到 depth 3。normalizeAt 会把超限的 level 夹紧到 2，
-    // 于是 B1 与 B1a 同时是 level 2——level 与 children 结构自相矛盾。
-    const withSubtree: BulletNode[] = [
-      { id: "a", text: "A", level: 0 },
-      {
-        id: "b",
-        text: "B",
-        level: 0,
-        children: [
-          {
-            id: "b1",
-            text: "B1",
-            level: 1,
-            children: [{ id: "b1a", text: "B1a", level: 2 }],
-          },
-        ],
-      },
-    ];
-    expect(indentBullet(withSubtree, [1])).toEqual(withSubtree);
-  });
-
-  it("根节点带一层子树时仍可缩进（别把合法用例误拒）", () => {
-    // path.length = depth + 1：缩进后新深度是 path.length 而不是 path.length + 1。
-    // 算错这一步会把「根节点带子节点」这种完全合法的缩进误拒：
-    // 1 + 1 = 2 刚好在上限内，缩进后 B1 落到 level 2。
-    const oneLevel: BulletNode[] = [
+    // 两层契约下它自己缩进到 level 1 看上去合法，但它拖走的 B1 会落到 level 2
+    // ——超出 MAX_BULLET_DEPTH，而 normalizeAt 只会把超限 level 夹紧，
+    // 于是父与子同时是 level 1，level 与 children 结构自相矛盾。
+    // 宁可拒绝这次缩进，也不要产出一棵自相矛盾的树。
+    const withChild: BulletNode[] = [
       { id: "a", text: "A", level: 0 },
       {
         id: "b",
@@ -220,17 +172,12 @@ describe("indentBullet", () => {
         children: [{ id: "b1", text: "B1", level: 1 }],
       },
     ];
-    const next = indentBullet(oneLevel, [1]);
-    expect(next.map((n) => n.text)).toEqual(["A"]);
-    expect(shape(next)).toEqual([
-      {
-        text: "A",
-        level: 0,
-        children: [
-          { text: "B", level: 1, children: [{ text: "B1", level: 2 }] },
-        ],
-      },
-    ]);
+    expect(indentBullet(withChild, [1])).toEqual(withChild);
+  });
+
+  it("已在第二层的叶子无法再缩进", () => {
+    const next = indentBullet(tree(), [1, 0]);
+    expect(next).toEqual(tree());
   });
 });
 

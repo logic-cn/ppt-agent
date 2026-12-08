@@ -12,8 +12,18 @@ import type { BulletNode } from "@/types/deck";
  * 第 2 个子节点」。根层的父路径用空数组 `[]` 表示。
  */
 
-/** 层级上限：与 BulletNode.level 的 0|1|2 一致，超出后 UI 禁用缩进按钮 */
-export const MAX_BULLET_DEPTH = 2;
+/**
+ * 层级上限：最深允许的 level 下标，1 = 两层要点（level 0 / 1）。
+ *
+ * 为何是 1 而不是 2：全仓三个 schema 各自独立地把要点形状钉在两层——
+ * `services/outline.ts`（大纲 LLM 出口）、`services/content.ts`（页面内容 LLM 出口）
+ * 的 children 都只声明到 `{text, level: 1|2}` 且不再带 children。存储层虽已改成
+ * 递归（不再静默剥离递给它的数据），但生成与导入根本产不出第三层。
+ * 编辑器若允许造出第三层，就是造出一个别的层承载不了的数据形状：
+ * 存盘后被其他 schema 剥掉，或 level 与 children 结构互相矛盾。
+ * 因此上限对齐系统契约，而不是对齐 BulletNode.level 的类型宽容度。
+ */
+export const MAX_BULLET_DEPTH = 1;
 
 export interface FlatBullet {
   node: BulletNode;
@@ -177,7 +187,13 @@ export function insertSibling(
   );
 }
 
-/** 在指定节点下追加子要点（已达层级上限时原样返回） */
+/**
+ * 在指定节点下追加子要点（已达层级上限时原样返回）。
+ *
+ * 注意用 `>` 而不是 `>=`：子节点的深度恰好等于 path.length（父节点深度
+ * 是 path.length - 1），所以判据是「path.length 是否超过上限」。
+ * 写成 `>=` 会多拒一层——例如给一个已在第二层的要点加子要点。
+ */
 export function insertChild(
   nodes: BulletNode[],
   path: number[],
@@ -185,7 +201,7 @@ export function insertChild(
 ): BulletNode[] {
   const target = getAt(nodes, path);
   if (!target) return nodes;
-  if (path.length >= MAX_BULLET_DEPTH) return nodes;
+  if (path.length > MAX_BULLET_DEPTH) return nodes;
   return normalizeAt(
     updateAt(nodes, path, (t) => ({
       ...t,
