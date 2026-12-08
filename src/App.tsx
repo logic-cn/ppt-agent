@@ -5,11 +5,14 @@ import { ToastContainer } from "@/components/ui/toast-container";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { useTheme } from "@/hooks/use-theme";
 import { useT } from "@/hooks/use-page-t";
+import { useUpdateNotice } from "@/hooks/use-update-notice";
 
 const Editor = lazy(() => import("./pages/Editor"));
 
 export default function App() {
   useTheme();
+  // 启动后静默查一次更新（带 24h 节流），否则已发布的新版本对普通用户不可见
+  useUpdateNotice();
   const t = useT();
   return (
     <ErrorBoundary>
