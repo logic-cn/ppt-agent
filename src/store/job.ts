@@ -19,9 +19,24 @@ interface JobStoreState {
   cancelJob: (id: string) => void;
   clearJob: (id: string) => void;
   clearFinishedJobs: () => void;
+  /** 该任务是否可重试（失败且登记过重放函数） */
+  canRetry: (id: string) => boolean;
+  /** 重放一条失败任务：移除旧记录后用同一参数起一条新任务 */
+  retryJob: (id: string) => void;
 }
 
 const controllers = new Map<string, AbortController>();
+
+/**
+ * 失败任务的重放函数。
+ *
+ * 与 controllers 同样放在模块级 Map 里：job 记录要保持可序列化（后续要进
+ * 任务面板 / 持久化），函数不能塞进 store state。
+ *
+ * 背景：roadmap §5.5 要求失败任务可重试，但此前只有聊天面板有重试按钮，
+ * 导入 / 导出 / 配图失败只能重走整个流程。
+ */
+const retryRunners = new Map<string, () => Promise<unknown>>();
 
 /** 将异常归类为「用户取消 / 网络 / 模型 / 解析 / 未知」，便于 UI 区分展示 */
 export function classifyError(error: unknown): {
@@ -191,6 +206,7 @@ export const useJobStore = create<JobStoreState>((set, get) => ({
       controller.abort();
       controllers.delete(id);
     }
+    retryRunners.delete(id);
     set((s) => ({
       jobs: s.jobs.filter((j) => j.id !== id),
       activeJobIds: s.activeJobIds.filter((aid) => aid !== id),
@@ -198,11 +214,34 @@ export const useJobStore = create<JobStoreState>((set, get) => ({
   },
 
   clearFinishedJobs: () => {
+    const removed = get().jobs.filter(
+      (j) => j.status !== "queued" && j.status !== "running",
+    );
+    for (const j of removed) retryRunners.delete(j.id);
     set((s) => ({
       jobs: s.jobs.filter(
         (j) => j.status === "queued" || j.status === "running",
       ),
     }));
+  },
+
+  canRetry: (id) => retryRunners.has(id),
+
+  /**
+   * 重放一条失败任务：先摸清旧记录再起新任务。
+   *
+   * 先取 runner 再 clearJob：clearJob 会删掉登记，晚取就拿不到了。
+   * 重放自身产生的新任务会自己记录成败，此处的 catch 只为吸收 rejection
+   * 避免未处理异常（错误已经在新任务面板里了）。
+   */
+  retryJob: (id) => {
+    const runner = retryRunners.get(id);
+    if (!runner) return;
+    retryRunners.delete(id);
+    get().clearJob(id);
+    void runner().catch(() => {
+      // 失败已由新任务自己上报，这里不重复处理
+    });
   },
 }));
 
@@ -211,17 +250,25 @@ export async function runJob<T>(
   fn: (job: RunningJob) => Promise<T>,
 ): Promise<T> {
   const job = useJobStore.getState().startJob(input);
+  // 登记重放：任务面板据此对失败项显示「重试」。
+  // 重放走同一份 input + fn，因此导入/导出/配图/patch 全部自动获得重试能力。
+  retryRunners.set(job.id, () => runJob(input, fn));
   // 进入执行即标记 running：此前 job 全程停留在 queued，任务面板的
   // 运行中状态与进度渲染永远不会出现
   job.update({ status: "running" });
   try {
     const result = await fn(job);
+    // 成功后不再需要重放
+    retryRunners.delete(job.id);
     job.succeed();
     return result;
   } catch (error) {
     if (job.signal.aborted) {
+      // 用户主动取消不算失败，也就不提供重试
+      retryRunners.delete(job.id);
       job.cancel();
     } else {
+      // 失败时保留 runner，供「重试」使用
       job.fail(error);
     }
     throw error;

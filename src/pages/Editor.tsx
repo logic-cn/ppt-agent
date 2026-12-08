@@ -207,6 +207,8 @@ export default function Editor() {
   const jobs = useJobStore((s) => s.jobs);
   const activeJobIds = useJobStore((s) => s.activeJobIds);
   const clearFinishedJobs = useJobStore((s) => s.clearFinishedJobs);
+  const canRetry = useJobStore((s) => s.canRetry);
+  const retryJob = useJobStore((s) => s.retryJob);
   const activeJobs = jobs.filter((j) => activeJobIds.includes(j.id));
   const failedJobs = jobs.filter((j) => j.status === "failed");
   const hasActiveJobs = activeJobs.length > 0;
@@ -930,6 +932,16 @@ export default function Editor() {
                           ? t("editor.statusSucceeded")
                           : ""}
                   </span>
+                  {job.status === "failed" && canRetry(job.id) && (
+                    <button
+                      onClick={() => retryJob(job.id)}
+                      className="flex items-center gap-0.5 rounded px-1.5 py-0.5 text-accent transition-colors hover:bg-accent/10"
+                      title={t("editor.retryJob")}
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      {t("common.retry")}
+                    </button>
+                  )}
                   {job.status === "failed" && job.error && (
                     <button
                       onClick={() => navigator.clipboard.writeText(job.error!)}

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { useJobStore, runJob, classifyError } from "@/store/job";
 import type { JobStatus, RunningJob } from "@/services/jobs/types";
 
@@ -221,5 +221,92 @@ describe("job 终态保护（取消后的竞态）", () => {
     });
     useJobStore.getState().clearJob(job.id);
     expect(aborted).toBe(true);
+  });
+});
+
+/**
+ * 失败任务重试（roadmap §5.5）。
+ *
+ * 此前导入 / 导出 / 配图失败只能重走整个流程。重试靠 runJob 自动登记
+ * 重放函数，所以这里验的是「登记与注销的时机」：只在失败时保留，
+ * 成功 / 取消 / 清除都要注销，否则面板会对一个已经没事的任务亮重试。
+ */
+describe("runJob 重试", () => {
+  beforeEach(() => {
+    useJobStore.setState({ jobs: [], activeJobIds: [] });
+  });
+
+  /** 前 times 次报错，之后成功 */
+  const failing = (times: number) => {
+    let calls = 0;
+    const fn = async () => {
+      calls += 1;
+      if (calls <= times) throw new Error("boom");
+      return "ok";
+    };
+    return { fn, calls: () => calls };
+  };
+
+  it("失败任务可重试，成功后不可", async () => {
+    const { fn } = failing(1);
+    await runJob({ type: "pptx.export", title: "导出" }, fn).catch(() => {});
+
+    const failedId = useJobStore.getState().jobs[0].id;
+    expect(useJobStore.getState().canRetry(failedId)).toBe(true);
+
+    useJobStore.getState().retryJob(failedId);
+    await vi.waitFor(() => {
+      expect(
+        useJobStore.getState().jobs.some((j) => j.status === "succeeded"),
+      ).toBe(true);
+    });
+
+    const succeeded = useJobStore
+      .getState()
+      .jobs.find((j) => j.status === "succeeded");
+    expect(useJobStore.getState().canRetry(succeeded!.id)).toBe(false);
+  });
+
+  it("重试会移除旧记录并用相同参数重跑", async () => {
+    const { fn, calls } = failing(1);
+    await runJob({ type: "document.import", title: "导入长文" }, fn).catch(
+      () => {},
+    );
+
+    const oldId = useJobStore.getState().jobs[0].id;
+    useJobStore.getState().retryJob(oldId);
+
+    await vi.waitFor(() => expect(calls()).toBe(2));
+    const jobs = useJobStore.getState().jobs;
+    // 旧失败记录被清掉，只剩重跑的新任务
+    expect(jobs.some((j) => j.id === oldId)).toBe(false);
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("用户取消不登记重试", async () => {
+    await runJob({ type: "image.generate", title: "配图" }, async (running) => {
+      useJobStore.getState().cancelJob(running.id);
+      throw new DOMException("Aborted", "AbortError");
+    }).catch(() => {});
+
+    const cancelled = useJobStore
+      .getState()
+      .jobs.find((j) => j.status === "cancelled");
+    expect(cancelled).toBeTruthy();
+    expect(useJobStore.getState().canRetry(cancelled!.id)).toBe(false);
+  });
+
+  it("clearFinishedJobs 会一并注销重试登记", async () => {
+    const { fn } = failing(1);
+    await runJob({ type: "pptx.export", title: "导出" }, fn).catch(() => {});
+    const failedId = useJobStore.getState().jobs[0].id;
+    expect(useJobStore.getState().canRetry(failedId)).toBe(true);
+
+    useJobStore.getState().clearFinishedJobs();
+    expect(useJobStore.getState().canRetry(failedId)).toBe(false);
+  });
+
+  it("retryJob 对未登记的任务是空操作", () => {
+    expect(() => useJobStore.getState().retryJob("不存在的 id")).not.toThrow();
   });
 });
