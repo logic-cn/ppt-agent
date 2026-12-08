@@ -22,9 +22,13 @@ const designSchema = z.object({
  *
  * 曾因只把 children 声明到第二层（子项写成 {id,text,level} 而不带 children）
  * 而造成真实数据丢失：zod 默认剥离未声明的键，而 parseStoredDeck 返回的是
- * 剥离后的 result.data，于是第三层要点在重新加载时静默消失。
+ * 剥离后的 result.data，于是超出两层的要点在重新加载时静默消失。
  * 而 DECK_SCHEMA_COVERS_MODEL 只比顶层键，typecheck 根本抓不到这类深层缺口，
- * 只能靠 storage.migration.test.ts 里的三层层级往返用例守住。
+ * 只能靠 storage.migration.test.ts 里的多层往返用例守住。
+ *
+ * 递归是防御性的：当前编辑器与生成链路都只产两层（见 bullet-tree.ts 的
+ * MAX_BULLET_DEPTH 注释），但存储层不应该静默销毁递给它的数据——
+ * 类型本身就是递归的，schema 没理由比类型窄。
  */
 const bulletNodeSchema: z.ZodType<BulletNode> = z.lazy(() =>
   z.object({

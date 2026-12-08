@@ -157,15 +157,20 @@ describe("parseStoredDeck 保留 X1 SVG 设计真相（端到端）", () => {
 });
 
 /**
- * 三层要点必须能完整往返。
+ * 超出两层的要点也必须能完整往返。
  *
- * 嵌套要点编辑器允许最深 3 层（MAX_BULLET_DEPTH = 2），而存储层的 zod schema
- * 曾只把 children 声明到第二层。zod 默认剥离未声明的键，于是第三层要点
+ * 存储层的 zod schema 曾只把 children 声明到第二层。zod 默认剥离未声明的键，
+ * 而 parseStoredDeck 返回的是剥离后的 result.data，于是超出两层的要点
  * 在重新加载时被静默丢弃——用户看到的是「存盘后子要点消失」。
  * DECK_SCHEMA_COVERS_MODEL 只比顶层键，抓不到这类深层结构缺口。
+ *
+ * 注意这里测三层是**防御性**的：当前编辑器只允许两层（MAX_BULLET_DEPTH = 1，
+ * 对齐全仓 schema 契约），生成与导入也产不出第三层。但存储层不应该静默
+ * 销毁递给它的数据：类型本身就是递归的，schema 没理由比类型窄。
+ * 这个用例守的是那条不变量，而不是某个 UI 当前能做到什么。
  */
 describe("parseStoredDeck 保留嵌套要点层级", () => {
-  it("三层层级在存盘往返后完整保留", () => {
+  it("超出两层时在存盘往返后不丢节点", () => {
     const stored = {
       id: "deck-nested",
       version: 2,
