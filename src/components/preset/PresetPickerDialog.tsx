@@ -10,6 +10,8 @@ import { useToastStore } from "@/store/toast";
 import type { DeckPreset } from "@/types/preset";
 import type { Deck, Slide } from "@/types/deck";
 import { useT } from "@/hooks/use-page-t";
+import { useGenerationProgress } from "@/hooks/use-generation-progress";
+import { useGenerationFollowStore } from "@/store/generation-follow";
 import { useDialogFocus } from "@/hooks/use-dialog-focus";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -31,6 +33,8 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
   const [preset, setPreset] = useState<DeckPreset | null>(null);
   const [topic, setTopic] = useState("");
   const [generating, setGenerating] = useState(false);
+  // 模板生成同样走逐页 SVG 管线，耗时与 AI 对话入口同量级，共用一套进度口径
+  const generationProgress = useGenerationProgress();
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -102,6 +106,7 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
       } as unknown as Deck;
       const templateCtx =
         buildTemplateGenerationContext(preset.id) ?? undefined;
+      useGenerationFollowStore.getState().startGeneration();
       // P0-7：单页失败不中断整份模板生成。模板页数固定且较少，用一条
       // 汇总 Toast 提示（逐页弹会瞬间刷屏），失败页保留占位留待重画。
       const failedPages: number[] = [];
@@ -112,6 +117,10 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
         // 模板声明的默认生成选项（场景/语气等）随 options 注入提示词
         options: withAppLanguage(templateCtx?.defaultOptions ?? {}, lang),
         signal: controller.signal,
+        onProgress: (done, total) => {
+          if (controller.signal.aborted) return;
+          useGenerationFollowStore.getState().reportProgress(done, total);
+        },
         isolatePageFailures: true,
         onPageError: (pageIndex) => {
           failedPages.push(pageIndex);
@@ -142,6 +151,7 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
     } finally {
       setGenerating(false);
       abortRef.current = null;
+      useGenerationFollowStore.getState().endGeneration();
     }
   };
 
@@ -222,9 +232,7 @@ export function PresetPickerDialog({ open, onClose, onGenerate }: Props) {
                 {!generating && (
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
                 )}
-                {generating
-                  ? t("common.generating")
-                  : t("preset.generateOutline")}
+                {generating ? generationProgress : t("preset.generateOutline")}
               </Button>
             </div>
           )}

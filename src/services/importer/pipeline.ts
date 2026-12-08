@@ -285,7 +285,12 @@ function extractKeyFacts(text: string, chunkId: string): KeyFact[] {
 
 export async function generateOutlineFromDocument(
   context: DocumentOutlineContext,
-  options?: { pageCount?: number; signal?: AbortSignal },
+  options?: {
+    pageCount?: number;
+    signal?: AbortSignal;
+    /** 逐页生成进度：已完成页数 / 总页数（长文导入动辄十几页，必须可见） */
+    onProgress?: (done: number, total: number) => void;
+  },
 ): Promise<Slide[]> {
   // 仅使用用户勾选的章节对应的片段（select_sections 策略生效点）
   const selectedIds = new Set(context.selectedSectionIds);
@@ -317,6 +322,7 @@ export async function generateOutlineFromDocument(
     docContent: docContent.slice(0, 12000),
     pageCount: options?.pageCount,
     signal: options?.signal,
+    onProgress: options?.onProgress,
     // P0-7：单页失败不中断整份导入。文档导入常用于长文，20 页里某页超时
     // 不该让整次导入白费；失败页保留占位留待重画。
     isolatePageFailures: true,

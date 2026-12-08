@@ -21,6 +21,8 @@ import { useToastStore } from "@/store/toast";
 import { checkDeckQuality } from "@/services/quality";
 import { appendErrorSuggestion } from "@/services/error-suggest";
 import { useT } from "@/hooks/use-page-t";
+import { useGenerationProgress } from "@/hooks/use-generation-progress";
+import { useGenerationFollowStore } from "@/store/generation-follow";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -40,6 +42,8 @@ export function ImportDialog({ open, onClose }: Props) {
   const [tab, setTab] = useState<"file" | "url">("file");
   const [url, setUrl] = useState("");
   const [importing, setImporting] = useState(false);
+  // 长文导入常生成十几页，逐页进度 + 已用时长必须可见
+  const generationProgress = useGenerationProgress();
   const [dragOver, setDragOver] = useState(false);
   const [step, setStep] = useState<ImportStep>("input");
   const [parsed, setParsed] = useState<ParsedDocument | null>(null);
@@ -189,9 +193,19 @@ export function ImportDialog({ open, onClose }: Props) {
           context.selectedSectionIds = selectedIds;
 
           job.update({ progress: 0.5, message: t("import.generatingOutline") });
+          useGenerationFollowStore.getState().startGeneration();
 
           const result = await generateOutlineFromDocument(context, {
             signal: job.signal,
+            // 解析/摘要阶段已占 0.5，逐页阶段把剩下的 0.5 按页分摊，
+            // 使任务面板的百分比单调递增而不是从一半直接跳到 100%
+            onProgress: (done, total) => {
+              if (job.signal.aborted) return;
+              useGenerationFollowStore.getState().reportProgress(done, total);
+              if (total > 0) {
+                job.update({ progress: 0.5 + 0.5 * (done / total) });
+              }
+            },
           });
           return result;
         },
@@ -225,6 +239,9 @@ export function ImportDialog({ open, onClose }: Props) {
       });
       setStep("parsed");
       setImporting(false);
+    } finally {
+      // 成功 / 失败 / 取消 三条路径都要清，否则下一次生成会接着上一次的计数
+      useGenerationFollowStore.getState().endGeneration();
     }
   };
 
@@ -425,7 +442,7 @@ export function ImportDialog({ open, onClose }: Props) {
             disabled={selectedSectionIds.length === 0}
           >
             {!importing && <Check className="h-4 w-4" aria-hidden="true" />}
-            {t("import.generatePpt")}
+            {importing ? generationProgress : t("import.generatePpt")}
           </Button>
         </div>
       </div>
