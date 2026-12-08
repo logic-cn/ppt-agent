@@ -166,6 +166,95 @@ describe("ChatPanel patch 确认流", () => {
   });
 });
 
+/**
+ * 建议过期后的重算。
+ *
+ * 此前的行为是：用户手改一页 → patch 按钮直接消失（dismissPatches），
+ * 建议连同用户的编辑意图一起丢掉，没有出路。现在改为给「重算」。
+ * 这段逻辑有四个分支，之前零测试覆盖。
+ */
+describe("ChatPanel 过期建议重算", () => {
+  /**
+   * 先生成一批 patch，再把 deck 改一个版本让建议过期。
+   *
+   * patch 必须用 update_slide / replace_slide：patchBlocked 只对整页覆盖类
+   * op 生效——deck 级改标题不受单页编辑影响，用 set_deck_title 永远不会过期。
+   */
+  const pagePatch: DeckPatch = {
+    op: "update_slide",
+    slideId: "s1",
+    patch: { title: "建议里的标题" },
+  };
+
+  async function renderStalePatches() {
+    useDeckStore.setState({ deck: makeDeck([slide("s1")]) });
+    vi.mocked(generateDeckPatches).mockResolvedValue([pagePatch]);
+
+    render(<ChatPanel />);
+    const input = screen.getByPlaceholderText(/输入指令/);
+    fireEvent.change(input, { target: { value: "把第一页标题改一下" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "应用修改" })).toBeTruthy();
+    });
+
+    // 用户手改：updatedAt 前进，旧建议就此过期
+    useDeckStore.setState((s) => ({
+      deck: s.deck
+        ? { ...s.deck, title: "用户改过了", updatedAt: 999 }
+        : s.deck,
+    }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /基于当前版本重算/ }),
+      ).toBeTruthy();
+    });
+  }
+
+  it("过期后重算出 patch 时就地替掉旧建议，应用按钮回来", async () => {
+    await renderStalePatches();
+
+    // 重算时返回一批新 patch
+    vi.mocked(generateDeckPatches).mockResolvedValue([
+      { op: "update_slide", slideId: "s1", patch: { title: "重算后的标题" } },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /基于当前版本重算/ }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "应用修改" })).toBeTruthy();
+    });
+  });
+
+  it("重算后已无 patch 时收起建议并告知无需修改", async () => {
+    await renderStalePatches();
+
+    vi.mocked(generateDeckPatches).mockResolvedValue([]);
+    fireEvent.click(screen.getByRole("button", { name: /基于当前版本重算/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/当前没有需要修改的内容/)).toBeTruthy();
+    });
+    // 建议收起，不能再留着让用户白点
+    expect(
+      screen.queryByRole("button", { name: /基于当前版本重算/ }),
+    ).toBeNull();
+  });
+
+  it("重算失败时不静默，在聊天流里给出原因", async () => {
+    await renderStalePatches();
+
+    vi.mocked(generateDeckPatches).mockRejectedValue(new Error("模型挂了"));
+    fireEvent.click(screen.getByRole("button", { name: /基于当前版本重算/ }));
+
+    // 失败必须可见：否则用户点了按钮什么都不发生，与「无数据可用」无法区分
+    await waitFor(() => {
+      expect(screen.getByText(/重算失败/)).toBeTruthy();
+    });
+    expect(screen.getByText(/模型挂了/)).toBeTruthy();
+  });
+});
+
 describe("ChatPanel 生成设置（路线图 §7.3）", () => {
   it("生成参数与界面语言映射随主题请求传入 buildDeckSvgs", async () => {
     useDeckStore.setState({ deck: makeDeck([slide("s1")]) });

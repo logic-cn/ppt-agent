@@ -777,6 +777,7 @@ export const en = {
   "chat.patchRecomputeJob": "Recomputing suggestions",
   "chat.patchRecomputeUnavailable":
     "Cannot recompute: the original request for this suggestion is missing, or there is no open project to edit.",
+  "chat.patchRecomputeFailed": "Recompute failed: {reason}. Try again later.",
   "chat.patchStaleHint":
     "This suggestion was generated against an older version; applying it as-is may overwrite your recent edits.",
   "chat.patchStaleBlock":

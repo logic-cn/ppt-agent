@@ -736,6 +736,7 @@ export const zh: Record<TranslationKey, string> = {
   "chat.patchRecomputeJob": "重算修改建议",
   "chat.patchRecomputeUnavailable":
     "无法重算：找不到这条建议对应的原始请求，或当前没有可编辑的项目。",
+  "chat.patchRecomputeFailed": "重算失败：{reason}。可稍后重试。",
   "chat.patchStaleHint":
     "这条建议基于旧版本生成，直接应用可能覆盖你刚才的修改。",
   "chat.patchStaleBlock":

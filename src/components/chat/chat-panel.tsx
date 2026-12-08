@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { isUntitledDeck } from "@/services/storage";
 import { useDeckStore } from "@/store/deck";
-import { runJob, useJobStore } from "@/store/job";
+import { classifyError, runJob, useJobStore } from "@/store/job";
 import { useQualityStore } from "@/store/quality";
 import { useSettingsStore } from "@/store/settings";
 import { useModelStore } from "@/store/model";
@@ -192,7 +192,17 @@ export function ChatPanel() {
           });
           return { patches, baseUpdatedAt: current.updatedAt };
         },
-      ).catch(() => null);
+      ).catch((e) => {
+        // 失败不能静默：用户点了按钮却什么都不发生，与「无数据可用」无法区分。
+        // 任务面板里虽然有错误，但用户此刻的注意力在聊天流里。
+        addMessage(
+          "assistant",
+          t("chat.patchRecomputeFailed", {
+            reason: classifyError(e).message,
+          }),
+        );
+        return null;
+      });
 
       if (!result) return;
       if (!result.patches || result.patches.length === 0) {

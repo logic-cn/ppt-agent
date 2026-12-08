@@ -14,11 +14,6 @@ const LAST_CHECK_KEY = "ppt-agent.update.lastCheckAt";
 /** 延迟到首屏之后再查，避免和网络慢时的启动争资源 */
 const STARTUP_DELAY_MS = 8000;
 
-/**
- * 模块级标记：React StrictMode 下 effect 会跑两次，用 ref 挡不住（首次 cleanup
- * 会把定时器清掉，而 ref 已经是 true 导致不再重新排程）。
- */
-
 function shouldCheckNow(): boolean {
   try {
     const raw = localStorage.getItem(LAST_CHECK_KEY);
