@@ -176,7 +176,11 @@ function checkFallbackRender(deck: Deck): QualityFinding[] {
     return [];
   }
 
-  const pageOf = new Map(fallback.map((s, i) => [s.id, i + 1]));
+  // 页码必须按**整份 deck** 算：fallback 是过滤后的子集，用它的下标会把
+  // 「第 2 页」报成「第 1 页」，用户对着质量报告找不到那一页
+  const pageOf = new Map(
+    deck.slides.flatMap((s, i) => (s.svg ? [] : [[s.id, i + 1]])),
+  );
   return validateRenderSlides(renderSlides).map((w) => {
     const page = pageOf.get(w.slideId) ?? 0;
     return {
