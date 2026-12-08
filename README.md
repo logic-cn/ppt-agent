@@ -8,11 +8,17 @@ A lightweight AI PPT workstation — runs locally and generates editable `.pptx`
 
 - 🤖 **AI generation**: enter a topic and generate a complete PPT outline.
 - 🎛️ **Generation controls**: scenario / tone / information density / target audience / chart preference / page count, constraining the AI before generation.
-- 📝 **Outline editor**: drag to reorder, nested bullets, live preview.
+- 📝 **Outline editor**: drag to reorder, nested bullets with editable hierarchy, live preview.
 - 🎨 **Design system**: 12 built-in palettes × 12 visual styles, plus custom palettes.
 - 📊 **Native charts**: bar / line / pie charts that remain editable in PowerPoint.
 - 🖼️ **Images** (optional): openly licensed image search via Openverse, or a direct URL / local upload, applied to a slide from the inspector with one click.
 - 📄 **Document import**: Word / Markdown / PDF / URL → PPT.
+- 🧩 **Scenario templates**: 8 built-in templates (quarterly review / product launch / market analysis / training material / business plan / competitor analysis / project proposal / annual plan), each with its own page-role order, generation constraints and prompt hints.
+- 🩺 **Quality control**: 50+ structured diagnostics (export lock) + one-click auto-fix + visual self-check (rasterize → vision-model scoring → targeted redraw). Hard findings block export by default, with a confirm-to-export-anyway escape hatch.
+- 🎬 **Present & animate**: press F5 to present, with per-slide transitions and object entrance animations that are also injected into the exported OOXML (they work in PowerPoint too).
+- 🌐 **Web research** (optional): connect Tavily to fetch source material before generating, so the deck is grounded instead of invented.
+- 📐 **Canvas formats**: 16:9 / 3:4 / 1:1, with preview, thumbnails and presentation all honoring the actual aspect ratio.
+- 🖌️ **Per-page redraw**: regenerate a single page, or batch-sync pages marked stale.
 - 💾 **Local storage**: project data is stored locally for privacy.
 - 🗂️ **Project backup**: export / import a project as JSON for migration and recovery.
 - 🔌 **Multi-model support**: built-in on-device model + DeepSeek preset; plug in any OpenAI-compatible service through a custom provider.
@@ -22,8 +28,8 @@ A lightweight AI PPT workstation — runs locally and generates editable `.pptx`
 ## Screenshots
 
 | Editor: outline + live preview + AI panel | Home: new project / import / examples |
-| --- | --- |
-| ![Editor](docs/screenshots/editor.png) | ![Home](docs/screenshots/home.png) |
+| ----------------------------------------- | ------------------------------------- |
+| ![Editor](docs/screenshots/editor.png)    | ![Home](docs/screenshots/home.png)    |
 
 ## Quick start
 
@@ -83,19 +89,19 @@ pnpm tauri:build
 
 To use a cloud model, open Settings → Model. Two built-in presets ship with the app:
 
-| Preset | Base URL | Model | API key |
-| --- | --- | --- | --- |
-| Local model (built-in) | — (in-process llama.cpp) | `minicpm5-2b` | not required |
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | required |
+| Preset                 | Base URL                      | Model           | API key      |
+| ---------------------- | ----------------------------- | --------------- | ------------ |
+| Local model (built-in) | — (in-process llama.cpp)      | `minicpm5-2b`   | not required |
+| DeepSeek               | `https://api.deepseek.com/v1` | `deepseek-chat` | required     |
 
 Any other provider can be added as a **custom provider** (Settings → Model → "Add custom model"): it must speak the OpenAI-compatible `POST {baseUrl}/chat/completions` protocol with a `Bearer` API key. Reference endpoints for common services:
 
-| Service | Base URL | Example model | Notes |
-| --- | --- | --- | --- |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4o` | works as-is |
-| Qwen (DashScope) | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-max` | use the `compatible-mode` path |
-| Zhipu GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` | works as-is |
-| Anthropic Claude | — | — | **not** directly supported: the app only speaks the OpenAI-compatible protocol, so Claude has to go through an OpenAI-compatible gateway and you enter that gateway's base URL |
+| Service          | Base URL                                            | Example model | Notes                                                                                                                                                                          |
+| ---------------- | --------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| OpenAI           | `https://api.openai.com/v1`                         | `gpt-4o`      | works as-is                                                                                                                                                                    |
+| Qwen (DashScope) | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-max`    | use the `compatible-mode` path                                                                                                                                                 |
+| Zhipu GLM        | `https://open.bigmodel.cn/api/paas/v4`              | `glm-4-plus`  | works as-is                                                                                                                                                                    |
+| Anthropic Claude | —                                                   | —             | **not** directly supported: the app only speaks the OpenAI-compatible protocol, so Claude has to go through an OpenAI-compatible gateway and you enter that gateway's base URL |
 
 ## Built-in on-device model
 
@@ -103,10 +109,10 @@ Without any API key, the app uses the embedded llama.cpp (CPU inference) to driv
 
 - **Tiers**:
 
-  | Tier | Model | Quantization | Size | Suggested RAM | Context |
-  | --- | --- | --- | --- | --- | --- |
-  | Standard (recommended) | MiniCPM5-2B | Q4_K_M | ~1.45 GB | ≥ 8 GB | 16K |
-  | Fast (low-spec) | MiniCPM5-1B | Q4_K_M | ~0.64 GB | ≥ 4 GB | 8K |
+  | Tier                   | Model       | Quantization | Size     | Suggested RAM | Context |
+  | ---------------------- | ----------- | ------------ | -------- | ------------- | ------- |
+  | Standard (recommended) | MiniCPM5-2B | Q4_K_M       | ~1.45 GB | ≥ 8 GB        | 16K     |
+  | Fast (low-spec)        | MiniCPM5-1B | Q4_K_M       | ~0.64 GB | ≥ 4 GB        | 8K      |
 
 - **Distribution**: models are downloaded on demand on first use (ModelScope as the primary source and hf-mirror as the fallback, with automatic failover), support resumable downloads and sha256 integrity verification, and are stored in the app data directory `models/`. Settings → Local model lets you download, delete, and switch tiers. The installer does not bundle model weights.
 - **Pipeline**: the local model uses exactly the same generation pipeline as the cloud (pagePlan → per-page SVG → native PPTX translation). The structured step (page planning) uses llama.cpp **grammar-constrained decoding** to guarantee 100% valid JSON. The local tier automatically uses compact prompts (a single few-shot example, a truncated shape/icon vocabulary) to reduce prefill overhead, and the per-page soft timeout is relaxed to 5 minutes.

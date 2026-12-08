@@ -9,18 +9,18 @@
 本文档写于 X1 架构落地之前，个别条目已被后续决策取代。**先看这张对照表再往下读**，
 避免照着已被取代的条目重复开发。
 
-| 章节 | 模块 | 现状 | 落点 |
-|---|---|---|---|
-| §4 | Deck Patch AI 编辑协议 | ✅ 已落地 | `services/deck-patch/{types,schema,apply,summarize,ai,prompts}.ts`；ChatPanel 走 patch 确认流 |
-| §5 | 统一长任务系统 | ✅ 已落地 | `store/job.ts` + `services/jobs/`；生成/导入/导出/视觉自检均接入 jobStore；顶栏新增「同步过期页」批量重画 |
-| §6 | 预览/导出共享渲染 IR | ⚠️ **已被 X1 取代** | X1 定「SVG 为设计真相 + 原生 PPTX 翻译」，`engine/render-ir` 降级为**无 SVG 历史页的回退渲染**（相对坐标按实际画布英寸缩放，16:9 / 3:4 / 1:1 均可导出，不再留空页）。**不要再推进「Preview/Exporter 全面迁移到 RenderIR」** |
-| §7 | 生成质量控制 | ✅ 已远超初版 | `services/quality/`（deck-quality / auto-fix / visual-review）+ `engine/svg/quality/checker.ts`；55 条结构化诊断、导出锁、修复环、原子修复、跨页一致性门 |
-| §8 | 文档导入增强 | ✅ 已落地 | `services/importer/`（pipeline / docx / markdown / pdf / url）；DocumentSource + sections + chunks + keyFacts + sourceRefs |
-| §9 | 页面属性检查器 | ✅ 已落地 | `components/inspector/`，5 个 tab：AI / 页面 / 图表 / 图片 / 备注；图表编辑经 `engine/svg/sync-chart.ts` 确定性写回 `<g data-chart-*>` 并重绘，配图支持 URL / 本地上传 / 搜图并同步嵌入 SVG（删除同步剥离嵌入层），无图表组的页面标记 svgStale 引导重画 |
-| §10 | Deck schema 迁移与校验 | ✅ 已落地 | `services/storage/{deck-schema,deck-migrations,deck-repair,deck-parse}.ts`；新增 `services/project-backup.ts` 项目 JSON 导出/导入（重新分配 id、复用迁移与修复链路） |
-| §11 | 安全密钥存储 | ✅ 已落地 | `services/secret-store.ts`（Tauri keychain，Web 降级并显式提示） |
-| §12 | 模板系统产品化 | ✅ 已落地 | 8 个内置模板 + `presets/template-context.ts`（角色顺序 + 指令 + 质量规则 + 模板专属提示）；模板级 `scenario`/`audience`/`defaultOptions`（语气/密度/图表倾向）已进入 pagePlan 提示词；模板选择页展示场景/页数/适用对象；模板与示例的名称/描述/受众接入 i18n（`presets/display.ts`，缺失 key 回退内置中文） |
-| §13 | 测试与质量门禁 | ✅ 已落地 | 729 个测试 + vitest coverage 阈值（stmts 75 / branch 65 / funcs 77 / lines 78）+ `scripts/local-e2e/` 端侧无头实跑 harness（不进 CI）；CI 新增 `cargo fmt --check` + `cargo test` 的 Rust 后端 job |
+| 章节 | 模块                   | 现状                | 落点                                                                                                                                                                                                                                                                                                       |
+| ---- | ---------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| §4   | Deck Patch AI 编辑协议 | ✅ 已落地           | `services/deck-patch/{types,schema,apply,summarize,ai,prompts}.ts`；ChatPanel 走 patch 确认流                                                                                                                                                                                                              |
+| §5   | 统一长任务系统         | ✅ 已落地           | `store/job.ts` + `services/jobs/`；生成/导入/导出/视觉自检均接入 jobStore；顶栏新增「同步过期页」批量重画                                                                                                                                                                                                  |
+| §6   | 预览/导出共享渲染 IR   | ⚠️ **已被 X1 取代** | X1 定「SVG 为设计真相 + 原生 PPTX 翻译」，`engine/render-ir` 降级为**无 SVG 历史页的回退渲染**（相对坐标按实际画布英寸缩放，16:9 / 3:4 / 1:1 均可导出，不再留空页）。**不要再推进「Preview/Exporter 全面迁移到 RenderIR」**                                                                                |
+| §7   | 生成质量控制           | ✅ 已远超初版       | `services/quality/`（deck-quality / auto-fix / visual-review）+ `engine/svg/quality/checker.ts`；55 条结构化诊断、导出锁、修复环、原子修复、跨页一致性门                                                                                                                                                   |
+| §8   | 文档导入增强           | ✅ 已落地           | `services/importer/`（pipeline / docx / markdown / pdf / url）；DocumentSource + sections + chunks + keyFacts + sourceRefs                                                                                                                                                                                 |
+| §9   | 页面属性检查器         | ✅ 已落地           | `components/inspector/`，5 个 tab：AI / 页面 / 图表 / 图片 / 备注；图表编辑经 `engine/svg/sync-chart.ts` 确定性写回 `<g data-chart-*>` 并重绘，配图支持 URL / 本地上传 / 搜图并同步嵌入 SVG（删除同步剥离嵌入层），无图表组的页面标记 svgStale 引导重画                                                    |
+| §10  | Deck schema 迁移与校验 | ✅ 已落地           | `services/storage/{deck-schema,deck-migrations,deck-repair,deck-parse}.ts`；新增 `services/project-backup.ts` 项目 JSON 导出/导入（重新分配 id、复用迁移与修复链路）                                                                                                                                       |
+| §11  | 安全密钥存储           | ✅ 已落地           | `services/secret-store.ts`（Tauri keychain，Web 降级并显式提示）                                                                                                                                                                                                                                           |
+| §12  | 模板系统产品化         | ✅ 已落地           | 8 个内置模板 + `presets/template-context.ts`（角色顺序 + 指令 + 质量规则 + 模板专属提示）；模板级 `scenario`/`audience`/`defaultOptions`（语气/密度/图表倾向）已进入 pagePlan 提示词；模板选择页展示场景/页数/适用对象；模板与示例的名称/描述/受众接入 i18n（`presets/display.ts`，缺失 key 回退内置中文） |
+| §13  | 测试与质量门禁         | ✅ 已落地           | 1047 个测试 + vitest coverage 阈值（stmts 72 / branch 62 / funcs 71 / lines 74，见 `vitest.config.ts`）+ `scripts/local-e2e/` 端侧无头实跑 harness（不进 CI）；CI 新增 `cargo fmt --check` + `cargo test` 的 Rust 后端 job。（早期快照写的是 729 个测试 / 75-65-77-78，以 `vitest.config.ts` 为准）        |
 
 **因此，当前后续可做的主线见文末「后续方向」**（§4–§13 均已落地或被取代）。
 
@@ -39,18 +39,18 @@ PPT Agent 的下一阶段目标不是继续堆入口，而是从“能生成 PPT
 
 ## 2. 优先级总览
 
-| 优先级 | 模块 | 价值 | 建议阶段 |
-|---|---|---|---|
-| P0 | Deck Patch AI 编辑协议 | 让 AI 从“生成器”变成“编辑助手” | 第一阶段 |
-| P0 | 统一长任务系统 | 支撑生成、导入、配图、导出的可靠体验 | 第一阶段 |
-| P0 | 预览/导出共享渲染 IR | 降低导出错位和视觉不一致风险 | 第一阶段 |
-| P0 | 生成质量控制 | 提高大纲质量，减少不可用输出 | 第一阶段 |
-| P1 | 文档导入增强 | 提高“资料转 PPT”的上限 | 第二阶段 |
-| P1 | 页面属性检查器 | 补齐精细编辑能力 | 第二阶段 |
-| P1 | Deck schema 迁移与校验 | 防止版本演进后历史项目损坏 | 第二阶段 |
-| P1 | 安全密钥存储 | 提升桌面应用安全性 | 第二阶段 |
-| P2 | 模板系统产品化 | 面向场景快速产出专业 Deck | 第三阶段 |
-| P2 | 测试与质量门禁 | 保证长期迭代稳定 | 全阶段持续 |
+| 优先级 | 模块                   | 价值                                 | 建议阶段   |
+| ------ | ---------------------- | ------------------------------------ | ---------- |
+| P0     | Deck Patch AI 编辑协议 | 让 AI 从“生成器”变成“编辑助手”       | 第一阶段   |
+| P0     | 统一长任务系统         | 支撑生成、导入、配图、导出的可靠体验 | 第一阶段   |
+| P0     | 预览/导出共享渲染 IR   | 降低导出错位和视觉不一致风险         | 第一阶段   |
+| P0     | 生成质量控制           | 提高大纲质量，减少不可用输出         | 第一阶段   |
+| P1     | 文档导入增强           | 提高“资料转 PPT”的上限               | 第二阶段   |
+| P1     | 页面属性检查器         | 补齐精细编辑能力                     | 第二阶段   |
+| P1     | Deck schema 迁移与校验 | 防止版本演进后历史项目损坏           | 第二阶段   |
+| P1     | 安全密钥存储           | 提升桌面应用安全性                   | 第二阶段   |
+| P2     | 模板系统产品化         | 面向场景快速产出专业 Deck            | 第三阶段   |
+| P2     | 测试与质量门禁         | 保证长期迭代稳定                     | 全阶段持续 |
 
 ## 3. 当前架构基线
 
@@ -344,11 +344,7 @@ export type JobType =
   | "deck.patch";
 
 export type JobStatus =
-  | "queued"
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "cancelled";
+  "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface Job {
   id: string;
@@ -622,7 +618,13 @@ src/engine/render-ir/
 export interface GenerationOptions {
   topic: string;
   audience?: string;
-  scenario?: "business_review" | "pitch" | "training" | "market_analysis" | "proposal" | "custom";
+  scenario?:
+    | "business_review"
+    | "pitch"
+    | "training"
+    | "market_analysis"
+    | "proposal"
+    | "custom";
   pageCount?: number;
   tone?: "formal" | "consulting" | "concise" | "storytelling";
   density?: "low" | "medium" | "high";
@@ -663,25 +665,25 @@ export interface DeckQualityIssue {
 
 第一版建议只做确定性规则，不调用 LLM：
 
-| 规则 | 阈值 |
-|---|---|
-| `missing_cover` | 第一页不是 `cover` 或标题为空 |
-| `missing_closing` | 最后一页不是 `closing`，仅 warning |
-| `duplicate_title` | 标题 trim 后完全相同 |
-| `too_many_bullets` | 单页一级 bullets 超过 7 条 |
-| `empty_chart` | layout 为 `chart` 但无 chart 或 data 为空 |
-| `layout_content_mismatch` | `image`/`two-column` 布局无 visual 内容 |
-| `title_too_generic` | 标题命中“概述/介绍/总结/分析”等泛词且无副标题 |
-| `page_count_mismatch` | 实际页数与期望页数偏差超过 2 页 |
+| 规则                      | 阈值                                          |
+| ------------------------- | --------------------------------------------- |
+| `missing_cover`           | 第一页不是 `cover` 或标题为空                 |
+| `missing_closing`         | 最后一页不是 `closing`，仅 warning            |
+| `duplicate_title`         | 标题 trim 后完全相同                          |
+| `too_many_bullets`        | 单页一级 bullets 超过 7 条                    |
+| `empty_chart`             | layout 为 `chart` 但无 chart 或 data 为空     |
+| `layout_content_mismatch` | `image`/`two-column` 布局无 visual 内容       |
+| `title_too_generic`       | 标题命中“概述/介绍/总结/分析”等泛词且无副标题 |
+| `page_count_mismatch`     | 实际页数与期望页数偏差超过 2 页               |
 
 评分建议：
 
 ```ts
-score = 100
-score -= errorCount * 15
-score -= warningCount * 6
-score -= infoCount * 2
-score = Math.max(0, Math.min(100, score))
+score = 100;
+score -= errorCount * 15;
+score -= warningCount * 6;
+score -= infoCount * 2;
+score = Math.max(0, Math.min(100, score));
 ```
 
 ### 7.4.2 自动修复边界
@@ -791,7 +793,9 @@ sourceRefs?: SlideSourceRef[];
 建议新增统一管线：
 
 ```ts
-export async function parseDocument(input: ImportInput): Promise<ParsedDocument>;
+export async function parseDocument(
+  input: ImportInput,
+): Promise<ParsedDocument>;
 
 export async function prepareDocumentForOutline(
   doc: ParsedDocument,
@@ -1122,7 +1126,14 @@ export interface TemplateGenerationContext {
   templateId: string;
   defaultOptions: GenerationOptions;
   slidePlan: Array<{
-    role: "cover" | "agenda" | "insight" | "analysis" | "chart" | "summary" | "closing";
+    role:
+      | "cover"
+      | "agenda"
+      | "insight"
+      | "analysis"
+      | "chart"
+      | "summary"
+      | "closing";
     suggestedLayout: SlideLayout;
     instruction: string;
   }>;
@@ -1302,14 +1313,14 @@ storage.migration.test.ts
 
 按「收益 / 成本 / 风险」排序，供后续排期参考：
 
-| 方向 | 内容 | 备注 |
-|---|---|---|
-| ~~端侧实跑第 5 轮质量回归~~ ✅ 已落地（2026-11-03） | 8 页端到端实跑（10.4 分钟）暴露 4 个实锤问题并全部修复：① **图表底板假阳性 hard**——模型在图表组画整块底板 rect 被误判为「1 根柱 vs 3 数据点」，重画环修不掉 → deck 被 hard 锁死导出；`checkChartGeometry` 现按图表 `<g>` 自报 width/height 识别覆盖 ≥80% 的底板（与导出端 translateChart 同源属性），真实缺柱仍照报；② **token 名颜色值**——模型写 `fill="background"` 预览渲染黑、导出端 resolveFill 非 HEX 兜底纯黑（浅色主题灾难）；`autoPatchSvg` 新增 token 名确定性兑换（生成端），`setTokenColorScope` 注入 translator + `hexColor` 兑换（导出端兜底存量 deck），并新增 `checkColorValues` error 级检查拦命名色/rgb()；③ **左缘碎片化假阳性**——封面居中文本（text-anchor=middle）左缘随内容宽度浮动被误判碎片化，`checkLayoutBalance` 与 S4 同口径排除居中/右对齐文本；④ **PM 可信度提示**——无来源材料时图表示例数据 deck 级 soft 提醒 + 讲稿缺失 deck 级 soft 提醒（i18n 齐全）。架构面：early gate 修复后**复验**，剩余页 guidance 只带残余问题（修复成功的问题不再下发）。实跑 harness 升级：页数对账三联断言（grammar 锁页数回归门）、findings 页归属、请求 tok/s 与重画轮数汇总、备注字数统计、内容必现性 deck 级复核 | `engine/svg/quality/checker.ts`、`engine/svg/executor.ts`、`engine/pptx-translator/{gradient,elements}.ts`、`services/quality/{deck-quality,message-i18n}.ts`、`scripts/local-e2e/` |
-| ~~端侧质量继续打磨~~ ✅ 已落地（2026-10-25） | 实跑暴露的问题已系统性修复：① deck 不以 closing 收尾 → pagePlan grammar 层用元组式 items 锁定 `pages[0]=cover`、`pages[N-1]=closing`（约束解码，确定性）；② 端侧模型给每个正文页配 `chartType` → 轮换不触发 → 图表正文页获得「要点栏 + 图表占位区」确定性骨架（图表 `<g>` 坐标与导出端 `translateChart` 同源），并参与跨页轮换（变体＝图表居右/居左）；③ cover/section/closing/quote 被误配 chartType → `sanitizePlanChartTypes` 确定性剥除（section 骨架与轮换恢复）；④ 默认色板 primary `#60A5FA` 与文字对比 2.32，模型「文字压 primary 横幅」构图 7 跑 4 次触发 deck 级 brand 硬锁 → primary 加深 `#2563EB`（4.72），并以配对审计测试锁住。提示词同步明确「纯论述/纯列表页不配 chartType」→ 收敛为「图表只在正文页」（content 是唯一有图表区骨架的角色）。**产品取舍保留**：未减少图表供给（少图表＝少虚构数据但也少视觉化），如需收紧只改 pagePlan 提示词一处。实跑验证（第 4 轮）：app-default 全链路走通，cover→closing、图表仅在正文页、rotationPairs=[2,3,4] 全触发、brand 硬锁清零 | `services/llm/page-plan-grammar.ts`、`services/outline.ts`、`engine/svg/layout-skeleton.ts`、`engine/svg/executor.ts`、`design/palettes.ts` |
-| ~~母版与版式原生化~~ ✅ 已落地（2026-10-25） | ① 逐角色母版：cover/section/content/closing 各一个 `defineSlideMaster`（导出为独立 `p:sldLayout` 部件，slide 按版式挂载；首尾仅背景、章节带品牌条、正文带品牌条+页码）；② 原生主题：导出后改写 `theme1.xml` 的 `clrScheme`/`fontScheme` 为 SpecLock 色板与字体（语义槽位 lt1=背景 dk1=文字 accent1-3=主/次/强调；majorFont/minorFont 含 CJK ea typeface；CSS 字体栈在 OOXML 边界归一为单一字体名，逐文本 `fontFace` 与页码同步修正）。PowerPoint「设计/母版」面板与新建页默认样式自此可感知品牌 | `engine/pptx/theme.ts`、`engine/pptx-translator/index.ts`、`engine/pptx-translator/elements.ts`。遗留：`fmtScheme`（填充/线条/效果样式）沿用 Office 默认，属主题变体深度定制，收益边际 |
-| ~~生产可用硬化（功能 + UI）~~ ✅ 已落地（2026-10-28） | 面向发布的一次性硬化：① 非 16:9 画幅（3:4 / 1:1）预览、缩略图与放映按 `canvasFormat` 正确显示（此前被强制 16:9 letterbox）；② 交互死点清理：patch 确认「取消」按钮生效、放映模式左右热区改为真实按钮、模板生成可被 Esc/背景点击终止、聊天生成中提供「停止」入口、删除页两步确认、模型文件与自定义 Provider 删除弃用 `window.confirm` 改内联确认；③ 健壮性：全局 ErrorBoundary 防白屏、`pagehide` 冲刷防抖落盘窗口、ImportDialog 支持拖放文件与长文档滚动；④ UI 体系化：状态色全部收敛语义 token（success/warning/danger/accent）、渐变按钮终点色 token 化、全局动效（dialog/toast，尊重 prefers-reduced-motion）、focus-visible 焦点环、hover-only 控件键盘可见、toast 图标化、三栏可拖拽调宽（220–420px 持久化）、任务面板/弹窗/备注面板高度上限、顶栏长标题截断；⑤ i18n 补漏：预览导航/过期角标/感谢聆听/图片占位/Home 日期格式随界面语言 | `SvgViewer.tsx`、`engine/preview/`、`components/presentation-mode.tsx`、`chat-panel.tsx`、`Editor.tsx`、`styles.css`、`error-boundary.tsx`、`store/deck.ts` |
-| 富媒体扩展 | 旁白音频 / 视频导出、LaTeX 公式渲染、超链接创作 | 对标 PPT Master；工程量大，按需 |
-| 跨渲染器保真 | 图表默认 SVG vs PowerPoint 原生图表的路线取舍 | 当前选「可编辑优先」（原生图表默认开启），与 PPT Master 相反，是明确的产品决策 |
+| 方向                                                  | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 备注                                                                                                                                                                                   |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ~~端侧实跑第 5 轮质量回归~~ ✅ 已落地（2026-11-03）   | 8 页端到端实跑（10.4 分钟）暴露 4 个实锤问题并全部修复：① **图表底板假阳性 hard**——模型在图表组画整块底板 rect 被误判为「1 根柱 vs 3 数据点」，重画环修不掉 → deck 被 hard 锁死导出；`checkChartGeometry` 现按图表 `<g>` 自报 width/height 识别覆盖 ≥80% 的底板（与导出端 translateChart 同源属性），真实缺柱仍照报；② **token 名颜色值**——模型写 `fill="background"` 预览渲染黑、导出端 resolveFill 非 HEX 兜底纯黑（浅色主题灾难）；`autoPatchSvg` 新增 token 名确定性兑换（生成端），`setTokenColorScope` 注入 translator + `hexColor` 兑换（导出端兜底存量 deck），并新增 `checkColorValues` error 级检查拦命名色/rgb()；③ **左缘碎片化假阳性**——封面居中文本（text-anchor=middle）左缘随内容宽度浮动被误判碎片化，`checkLayoutBalance` 与 S4 同口径排除居中/右对齐文本；④ **PM 可信度提示**——无来源材料时图表示例数据 deck 级 soft 提醒 + 讲稿缺失 deck 级 soft 提醒（i18n 齐全）。架构面：early gate 修复后**复验**，剩余页 guidance 只带残余问题（修复成功的问题不再下发）。实跑 harness 升级：页数对账三联断言（grammar 锁页数回归门）、findings 页归属、请求 tok/s 与重画轮数汇总、备注字数统计、内容必现性 deck 级复核 | `engine/svg/quality/checker.ts`、`engine/svg/executor.ts`、`engine/pptx-translator/{gradient,elements}.ts`、`services/quality/{deck-quality,message-i18n}.ts`、`scripts/local-e2e/`    |
+| ~~端侧质量继续打磨~~ ✅ 已落地（2026-10-25）          | 实跑暴露的问题已系统性修复：① deck 不以 closing 收尾 → pagePlan grammar 层用元组式 items 锁定 `pages[0]=cover`、`pages[N-1]=closing`（约束解码，确定性）；② 端侧模型给每个正文页配 `chartType` → 轮换不触发 → 图表正文页获得「要点栏 + 图表占位区」确定性骨架（图表 `<g>` 坐标与导出端 `translateChart` 同源），并参与跨页轮换（变体＝图表居右/居左）；③ cover/section/closing/quote 被误配 chartType → `sanitizePlanChartTypes` 确定性剥除（section 骨架与轮换恢复）；④ 默认色板 primary `#60A5FA` 与文字对比 2.32，模型「文字压 primary 横幅」构图 7 跑 4 次触发 deck 级 brand 硬锁 → primary 加深 `#2563EB`（4.72），并以配对审计测试锁住。提示词同步明确「纯论述/纯列表页不配 chartType」→ 收敛为「图表只在正文页」（content 是唯一有图表区骨架的角色）。**产品取舍保留**：未减少图表供给（少图表＝少虚构数据但也少视觉化），如需收紧只改 pagePlan 提示词一处。实跑验证（第 4 轮）：app-default 全链路走通，cover→closing、图表仅在正文页、rotationPairs=[2,3,4] 全触发、brand 硬锁清零                                                                                                                                      | `services/llm/page-plan-grammar.ts`、`services/outline.ts`、`engine/svg/layout-skeleton.ts`、`engine/svg/executor.ts`、`design/palettes.ts`                                            |
+| ~~母版与版式原生化~~ ✅ 已落地（2026-10-25）          | ① 逐角色母版：cover/section/content/closing 各一个 `defineSlideMaster`（导出为独立 `p:sldLayout` 部件，slide 按版式挂载；首尾仅背景、章节带品牌条、正文带品牌条+页码）；② 原生主题：导出后改写 `theme1.xml` 的 `clrScheme`/`fontScheme` 为 SpecLock 色板与字体（语义槽位 lt1=背景 dk1=文字 accent1-3=主/次/强调；majorFont/minorFont 含 CJK ea typeface；CSS 字体栈在 OOXML 边界归一为单一字体名，逐文本 `fontFace` 与页码同步修正）。PowerPoint「设计/母版」面板与新建页默认样式自此可感知品牌                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `engine/pptx/theme.ts`、`engine/pptx-translator/index.ts`、`engine/pptx-translator/elements.ts`。遗留：`fmtScheme`（填充/线条/效果样式）沿用 Office 默认，属主题变体深度定制，收益边际 |
+| ~~生产可用硬化（功能 + UI）~~ ✅ 已落地（2026-10-28） | 面向发布的一次性硬化：① 非 16:9 画幅（3:4 / 1:1）预览、缩略图与放映按 `canvasFormat` 正确显示（此前被强制 16:9 letterbox）；② 交互死点清理：patch 确认「取消」按钮生效、放映模式左右热区改为真实按钮、模板生成可被 Esc/背景点击终止、聊天生成中提供「停止」入口、删除页两步确认、模型文件与自定义 Provider 删除弃用 `window.confirm` 改内联确认；③ 健壮性：全局 ErrorBoundary 防白屏、`pagehide` 冲刷防抖落盘窗口、ImportDialog 支持拖放文件与长文档滚动；④ UI 体系化：状态色全部收敛语义 token（success/warning/danger/accent）、渐变按钮终点色 token 化、全局动效（dialog/toast，尊重 prefers-reduced-motion）、focus-visible 焦点环、hover-only 控件键盘可见、toast 图标化、三栏可拖拽调宽（220–420px 持久化）、任务面板/弹窗/备注面板高度上限、顶栏长标题截断；⑤ i18n 补漏：预览导航/过期角标/感谢聆听/图片占位/Home 日期格式随界面语言                                                                                                                                                                                                                                                                                      | `SvgViewer.tsx`、`engine/preview/`、`components/presentation-mode.tsx`、`chat-panel.tsx`、`Editor.tsx`、`styles.css`、`error-boundary.tsx`、`store/deck.ts`                            |
+| 富媒体扩展                                            | 旁白音频 / 视频导出、LaTeX 公式渲染、超链接创作                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 对标 PPT Master；工程量大，按需                                                                                                                                                        |
+| 跨渲染器保真                                          | 图表默认 SVG vs PowerPoint 原生图表的路线取舍                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 当前选「可编辑优先」（原生图表默认开启），与 PPT Master 相反，是明确的产品决策                                                                                                         |
 
 > **上线打包状态（2026-10-25）**：Tauri 双侧依赖已对齐（tauri 2.12 / dialog 2.8 / fs 2.7 / updater 2.14，crate 与 npm 同 minor）；`llm_headless` 双 bin 场景已在 Cargo.toml 声明 `default-run`。`.app` 产物可正常产出（ad-hoc 签名、Info.plist 校验通过）。两个环境相关事项：① DMG 的 create-dmg 依赖 Finder AppleScript，无 GUI 会话下会超时，可用 `hdiutil create -volname "PPT Agent" -srcfolder <app> -format UDZO <dmg>` 直接产出（已验证 CRC）；② updater 工件（.app.tar.gz）签名需要维护者提供 `TAURI_SIGNING_PRIVATE_KEY`，属发布机密，不入库。
 >
