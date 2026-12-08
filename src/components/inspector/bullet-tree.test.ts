@@ -182,6 +182,56 @@ describe("indentBullet", () => {
     // [0,0,1] 的深度是 2，缩进会变成 3，必须拒绝
     expect(indentBullet(deep, [0, 0, 1])).toEqual(deep);
   });
+
+  it("根节点带三层子树时不能缩进（上限要连子树一起算）", () => {
+    // 只查被移动节点自己的深度会放过这个用例：根节点 path.length=1，
+    // 「1 + 1 = 2」看起来刚好在上限内，但它拖走的子树已经占到 level 2，
+    // 缩进后最深的 B1a 会落到 depth 3。normalizeAt 会把超限的 level 夹紧到 2，
+    // 于是 B1 与 B1a 同时是 level 2——level 与 children 结构自相矛盾。
+    const withSubtree: BulletNode[] = [
+      { id: "a", text: "A", level: 0 },
+      {
+        id: "b",
+        text: "B",
+        level: 0,
+        children: [
+          {
+            id: "b1",
+            text: "B1",
+            level: 1,
+            children: [{ id: "b1a", text: "B1a", level: 2 }],
+          },
+        ],
+      },
+    ];
+    expect(indentBullet(withSubtree, [1])).toEqual(withSubtree);
+  });
+
+  it("根节点带一层子树时仍可缩进（别把合法用例误拒）", () => {
+    // path.length = depth + 1：缩进后新深度是 path.length 而不是 path.length + 1。
+    // 算错这一步会把「根节点带子节点」这种完全合法的缩进误拒：
+    // 1 + 1 = 2 刚好在上限内，缩进后 B1 落到 level 2。
+    const oneLevel: BulletNode[] = [
+      { id: "a", text: "A", level: 0 },
+      {
+        id: "b",
+        text: "B",
+        level: 0,
+        children: [{ id: "b1", text: "B1", level: 1 }],
+      },
+    ];
+    const next = indentBullet(oneLevel, [1]);
+    expect(next.map((n) => n.text)).toEqual(["A"]);
+    expect(shape(next)).toEqual([
+      {
+        text: "A",
+        level: 0,
+        children: [
+          { text: "B", level: 1, children: [{ text: "B1", level: 2 }] },
+        ],
+      },
+    ]);
+  });
 });
 
 describe("outdentBullet", () => {

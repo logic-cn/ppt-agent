@@ -28,6 +28,16 @@ export function canIndent(depth: number): boolean {
   return depth < MAX_BULLET_DEPTH;
 }
 
+/**
+ * 子树的相对深度：叶子为 0，带一层子节点为 1，以此类推。
+ *
+ * 缩进的可行性不能只看被移动节点自己的深度——它拖走的整棵子树会跟着走。
+ */
+function subtreeRelativeDepth(node: BulletNode): number {
+  if (!node.children || node.children.length === 0) return 0;
+  return 1 + Math.max(...node.children.map(subtreeRelativeDepth));
+}
+
 /** 展平为带路径的行列表，供 UI 逐行渲染 */
 export function flattenBullets(nodes: BulletNode[]): FlatBullet[] {
   const rows: FlatBullet[] = [];
@@ -112,7 +122,7 @@ function normalizeAt(nodes: BulletNode[], depth: number): BulletNode[] {
 
 /**
  * 导出供外部使用：存量 deck 里 level 与 children 可能不一致（早期生成链路
- * 只写 level），加载后可以过一遗把两者对齐。
+ * 只写 level），加载后可以过一遍把两者对齐。
  */
 export function normalizeLevels(nodes: BulletNode[]): BulletNode[] {
   return normalizeAt(nodes, 0);
@@ -199,6 +209,15 @@ export function removeBullet(
  *
  * 实现要点：先「摘出自身」再挂到兄弟的 children，两步用的是同一个原节点对象。
  * 若直接从原树复制一份挂过去，节点会同时留在原位和新位置（变成两份）。
+ *
+ * 上限校验必须连子树一起算：只查被移动节点自己的深度会放过「depth-1 节点带
+ * depth-2 子节点」的情况，缩进后子层会落到 level 3，而 normalizeAt 会把超限
+ * 的 level 夹紧到 2，于是父与子同时是 level 2——level 与 children 结构矛盾。
+ * 宁可拒绝这次缩进，也不要产出一棵自相矛盾的树。
+ *
+ * 注意 path.length 与 depth 差一：flattenBullets 里根节点的 depth 是 0、
+ * path 是 [i]，所以 path.length = depth + 1。缩进后新深度 = path.length（而不是
+ * path.length + 1），写成后者会把「根节点带一层子节点」这种合法缩进误拒。
  */
 export function indentBullet(
   nodes: BulletNode[],
@@ -207,11 +226,14 @@ export function indentBullet(
   if (path.length === 0) return nodes;
   const index = path[path.length - 1];
   if (index === 0) return nodes;
-  // 缩进后深度 = path.length + 1，超出上限则拒绝
-  if (path.length + 1 > MAX_BULLET_DEPTH) return nodes;
 
   const node = getAt(nodes, path);
   if (!node) return nodes;
+
+  // 缩进后最深子层 = path.length + 子树相对深度
+  if (path.length + subtreeRelativeDepth(node) > MAX_BULLET_DEPTH) {
+    return nodes;
+  }
 
   const parentPath = path.slice(0, -1);
   const siblings =
