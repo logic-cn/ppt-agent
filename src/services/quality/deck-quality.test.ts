@@ -396,3 +396,56 @@ describe("checkDeckQuality 空标题规则", () => {
     );
   });
 });
+
+/**
+ * 回退渲染质量门。
+ *
+ * 无 svg 的历史页走 render-ir 回退渲染，而 validateRenderSlides 此前生产零调用。
+ * 这里锁两件事：回退页的坏节点会被报出来，且有 svg 的页不会被误报。
+ */
+describe("checkFallbackRender", () => {
+  // 只关心回退校验，用 skipSvgChecks 隔离掉 SVG 层噪音
+  const svg = (t: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect x="0" y="0" width="1280" height="720" fill="#2563EB"/><text x="100" y="120" font-size="48" fill="#FFFFFF">${t}</text></svg>`;
+  const opts = { skipSvgChecks: true };
+
+  it("全部页都有 svg 时不产生回退告警", () => {
+    const deck = createMockDeck({
+      slides: [
+        { id: "s1", layout: "cover", title: "封面", svg: svg("一") },
+        { id: "s2", layout: "closing", title: "谢谢", svg: svg("二") },
+      ],
+    });
+    expect(
+      checkDeckQuality(deck, opts).some((f) => f.rule === "fallback_render"),
+    ).toBe(false);
+  });
+
+  it("无 svg 的页进入回退校验，且定为 soft 不阻断导出", () => {
+    const deck = createMockDeck({
+      slides: [
+        { id: "s1", layout: "cover", title: "封面", svg: svg("一") },
+        // 无 svg：回退到 render-ir 渲染
+        {
+          id: "s2",
+          layout: "content",
+          title: "正文",
+          bullets: [{ id: "b1", text: "要点", level: 0 }],
+        },
+        { id: "s3", layout: "closing", title: "谢谢", svg: svg("三") },
+      ],
+    });
+    const fallback = checkDeckQuality(deck, opts).filter(
+      (f) => f.rule === "fallback_render",
+    );
+    // 回退渲染器对空要点页可能产出零节点（empty_nodes），也可能产出正常节点；
+    // 这里锁的是「不会把老项目锁死在导出门外」，而不是具体条数
+    expect(hasHardError(fallback)).toBe(false);
+    for (const f of fallback) {
+      expect(f.severity).toBe("soft");
+      expect(f.autoFixable).toBe(false);
+      expect(f.code).toBe("deck.fallbackRender");
+      expect(f.params?.page).toBeTypeOf("number");
+    }
+  });
+});

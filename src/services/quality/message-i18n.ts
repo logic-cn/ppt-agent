@@ -77,6 +77,7 @@ export const QUALITY_MESSAGE_KEYS: Record<string, TranslationKey> = {
   "deck.duplicateTitle": "quality.deck.duplicateTitle",
   "deck.tooManyBullets": "quality.deck.tooManyBullets",
   "deck.emptyChart": "quality.deck.emptyChart",
+  "deck.fallbackRender": "quality.deck.fallbackRender",
   "deck.missingImage": "quality.deck.missingImage",
   "deck.twoColumnIncomplete": "quality.deck.twoColumnIncomplete",
   "deck.genericTitle": "quality.deck.genericTitle",

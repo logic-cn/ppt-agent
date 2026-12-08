@@ -1,6 +1,9 @@
 import type { Deck } from "@/types/deck";
 import type { AutoFixAction } from "./types";
 import { buildSpecLock } from "@/design/spec-lock";
+import { buildRenderSlides } from "@/engine/render-ir/build";
+import { validateRenderSlides } from "@/engine/render-ir/validate";
+import { resolveTheme } from "@/themes";
 import {
   checkSvg,
   checkTextGeometry,
@@ -136,6 +139,57 @@ function checkEmptyTitle(deck: Deck): QualityFinding[] {
     });
   });
   return findings;
+}
+
+/**
+ * 回退渲染路径的质量门。
+ *
+ * X1 下 slide.svg 是设计真相，但没有 svg 的历史页会回退到 render-ir 渲染
+ * （预览与导出都走这条）。`validateRenderSlides` 此前只在测试里被调用，
+ * 生产零调用点——回退路径的坏页不会被任何校验拦住，用户只会看到一页
+ * 错位或被裁剪的内容。
+ *
+ * 只查无 svg 的页：有 svg 的页走 SVG 契约校验（engine/svg/quality/checker），
+ * 两条路径职责分开，不重复报警。
+ */
+function checkFallbackRender(deck: Deck): QualityFinding[] {
+  const fallback = deck.slides.filter((s) => !s.svg);
+  if (fallback.length === 0) return [];
+
+  let renderSlides;
+  try {
+    const theme = resolveTheme(deck.design.palette, deck.design.visualStyle);
+    renderSlides = buildRenderSlides(
+      {
+        id: deck.id,
+        version: deck.version,
+        title: deck.title,
+        design: deck.design,
+        slides: fallback,
+        createdAt: deck.createdAt,
+        updatedAt: deck.updatedAt,
+      },
+      theme,
+    );
+  } catch {
+    // 回退渲染自身抛错不应把整个质量检查拖挂：宁可少一份报告
+    return [];
+  }
+
+  const pageOf = new Map(fallback.map((s, i) => [s.id, i + 1]));
+  return validateRenderSlides(renderSlides).map((w) => {
+    const page = pageOf.get(w.slideId) ?? 0;
+    return {
+      rule: "fallback_render",
+      // 定为 soft：回退页本就是历史兼容路径，硬阻断导出会把老项目锁死
+      severity: "soft" as const,
+      slideId: w.slideId,
+      message: `第 ${page || "?"} 页（无 SVG 回退渲染）：${w.message}`,
+      code: "deck.fallbackRender",
+      params: { page, detail: w.message },
+      autoFixable: false,
+    };
+  });
 }
 
 function checkDuplicateTitles(deck: Deck): QualityFinding[] {
@@ -520,6 +574,9 @@ export function checkDeckQuality(
   findings.push(...checkChartFacts(deck, options));
   findings.push(...checkChartSampleData(deck, options));
   findings.push(...checkMissingNotes(deck));
+  // 无 SVG 的历史页走 render-ir 回退渲染，预览与导出都靠它；
+  // 不接这条校验的话回退路径的坏页无人拦（validateRenderSlides 曾是死代码）
+  findings.push(...checkFallbackRender(deck));
   if (!options?.skipSvgChecks) {
     findings.push(...checkSvgFindings(deck));
   }
