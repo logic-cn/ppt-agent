@@ -29,6 +29,10 @@ interface PdfjsModule {
 
 /** 动态加载 pdfjs（vite worker；测试 mock 整个模块） */
 async function loadPdfjs(): Promise<PdfjsModule> {
+  // SAFETY: pdfjs-dist 把公开 API 声明在另一份 d.ts 里，直接 import 得到的类型与
+  // PdfjsModule 不兼容（getDocument 重载签名对不上）。此处的不变量是「运行时模块
+  // 确实提供 getDocument({data}).promise」，由下方调用点与 pdf.test.ts 的模块 mock
+  // 共同锁定；改 PdfjsModule 字段时需同步这两处。
   const pdfjs = (await import("pdfjs-dist")) as unknown as PdfjsModule;
   if (pdfjs.GlobalWorkerOptions) {
     try {
@@ -153,6 +157,14 @@ export async function importPdf(file: File): Promise<ImportResult> {
   }
 
   const text = lines.map((l) => l.text).join("\n");
+
+  // 整份 PDF 抽不到任何文本时直接阻断：扫描件（纯图片）继续走下去只会产出
+  // 一份近乎空白的 deck，而用户要等完一整轮生成才能发现。在此报错并给出出路，
+  // 比一句 warning 便宜得多。
+  if (!text.trim()) {
+    throw new Error(t("import.errorScannedPdf", { pages: doc.numPages }));
+  }
+
   return {
     title,
     text,

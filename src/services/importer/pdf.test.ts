@@ -89,11 +89,17 @@ describe("importPdf", () => {
     );
   });
 
-  it("空 PDF（无文本层）给出警告且不崩溃", async () => {
+  it("无文本层的扫描版 PDF 直接阻断，不产出空 deck", async () => {
     mockPdf([{ items: [] }]);
+    // 旧行为是“给个 warning 继续走”，结果用户要等完一整轮生成
+    // 才发现 deck 几乎是空白的。现在必须在导入阶段就报错。
+    await expect(importPdf(pdfFile())).rejects.toThrow(/扫描版 PDF/);
+  });
+
+  it("部分页无文本但全文有文本时仍正常导入", async () => {
+    mockPdf([{ items: [] }, { items: [item("第二页有字", 12, 700)] }]);
     const result = await importPdf(pdfFile());
-    expect(result.text).toBe("");
-    expect(result.structured.sections).toHaveLength(0);
+    expect(result.text).toContain("第二页有字");
   });
 });
 
