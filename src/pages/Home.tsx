@@ -20,6 +20,7 @@ import { importDeckJson, serializeDeckJson } from "@/services/project-backup";
 import { saveTextFile } from "@/services/file-save";
 import { useToastStore } from "@/store/toast";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { FirstRunExpectation } from "@/components/first-run-expectation";
 import { PresetLibraryDialog } from "@/components/preset/PresetLibraryDialog";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
 import type { DeckPreset } from "@/types/preset";
@@ -321,9 +322,7 @@ export default function Home() {
                   </p>
                 </div>
               </div>
-              <div className="mt-6 rounded-md bg-bg-surface px-4 py-3 text-sm text-text-muted">
-                {t("home.apiKeyHint")}
-              </div>
+              <FirstRunExpectation />
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
