@@ -108,6 +108,9 @@ export const en = {
   "settings.exportDiagnosticsFailed": "Failed to export diagnostics: {message}",
   "settings.installingUpdate": "Downloading {percent}%",
   "settings.updateInstalled": "Update installed — restart the app to apply",
+  "settings.updateFoundTitle": "Version {version} is available",
+  "settings.updateFoundMessage":
+    "Install it from Settings → General → About & Updates; a restart is required afterwards.",
   "settings.updateUnsupported":
     "Auto-update is available in the desktop app only",
   "settings.updateFailed": "Update check failed: {message}",
@@ -130,6 +133,10 @@ export const en = {
     'After previewing, click "Export PPT" to download the .pptx file',
   "home.apiKeyHint":
     "💡 Ready to use: the built-in on-device model needs no API key — it downloads automatically on first generation. Want a stronger model? Connect an external one in Settings.",
+  "home.firstRunReady":
+    "✅ On-device model ready ({model}) — generate right away, fully offline.",
+  "home.firstRunDownload":
+    "📥 First generation downloads the on-device model {model} ({size}); afterwards it works fully offline. Inference runs on your local CPU, so a 10-page deck typically takes a few minutes to a quarter of an hour depending on your machine.",
   "home.deleteProject": "Delete Project",
   "home.deleteProjectConfirm":
     "Are you sure you want to delete this project? This action cannot be undone.",
@@ -252,6 +259,7 @@ export const en = {
   "editor.statusFailed": "Failed",
   "editor.statusSucceeded": "Completed",
   "editor.copyError": "Copy error",
+  "editor.retryJob": "Re-run this task with the same input",
   "editor.expandOutline": "Expand outline",
   "preview.textContent": "Text",
   "preview.fontSize": "Font size (px)",
@@ -331,6 +339,9 @@ export const en = {
   "chat.copyMessage": "Copy message",
   "chat.highRisk": "High-risk operation",
   "chat.thinking": "Thinking…",
+  "chat.generatingPlanning": "Planning page structure… {elapsed} elapsed",
+  "chat.generatingProgress":
+    "{done}/{total} pages generated · {elapsed} elapsed",
   "chat.liveOutput": "Local model live output",
   "chat.suggestionAiIndustry": "Generate a PPT about the AI industry",
   "chat.suggestionQ3Report": "Q3 business report",
@@ -461,6 +472,16 @@ export const en = {
   "inspector.subtitle": "Subtitle",
   "inspector.layout": "Layout",
   "inspector.body": "Body",
+  "inspector.bulletAdd": "Add bullet",
+  "inspector.bulletAddSibling": "Insert bullet below",
+  "inspector.bulletAddChild": "Add sub-bullet",
+  "inspector.bulletIndent": "Indent (one level deeper)",
+  "inspector.bulletOutdent": "Outdent (one level up)",
+  "inspector.bulletDelete": "Delete bullet",
+  "inspector.bulletPlaceholder": "Bullet text",
+  "inspector.bulletText": "Bullet #{n}",
+  "inspector.bulletsHint":
+    "ℹ️ Editing bullets marks this page as stale — use “Redraw this page” to apply the change to the preview and the exported PPT.",
   "inspector.bullets": "Bullets ({count})",
   "inspector.chartBar": "Bar Chart",
   "inspector.chartPie": "Pie Chart",
@@ -636,6 +657,8 @@ export const en = {
     "The first page is not a cover layout, or its title is empty",
   "quality.deck.missingClosing": "The last page is not a closing layout",
   "quality.deck.emptyTitle": "Page {page} has an empty title",
+  "quality.deck.fallbackRender":
+    "Page {page} has no design-truth SVG and fell back to compatibility rendering: {detail}. Redraw the page to restore fully editable native export.",
   "quality.deck.duplicateTitle":
     "Title “{title}” is duplicated on another page",
   "quality.deck.tooManyBullets":
@@ -750,8 +773,14 @@ export const en = {
   "patch.changesSplit": "{count} splits",
   "patch.changesMerge": "{count} merges",
   "patch.operationsCount": "{count} operations",
+  "chat.patchRecompute": "Recompute against current version",
+  "chat.patchRecomputeJob": "Recomputing suggestions",
+  "chat.patchRecomputeUnavailable":
+    "Cannot recompute: the original request for this suggestion is missing, or there is no open project to edit.",
+  "chat.patchStaleHint":
+    "This suggestion was generated against an older version; applying it as-is may overwrite your recent edits.",
   "chat.patchStaleBlock":
-    "The project has been edited since this suggestion was generated. To protect your edits, this batch (which overwrites whole slides) was not applied; please send the request again.",
+    "The project has been edited since this suggestion was generated. To protect your edits, this batch (which overwrites whole slides) was not applied — use “Recompute against current version” instead.",
   "patch.noChanges": "No changes.",
   "patch.applied.setTitle": "Title changed to “{title}”",
   "patch.applied.insertSlide": "Inserted “{title}” after slide {position}",
@@ -795,6 +824,8 @@ export const en = {
     "Word file too large ({size} MB), over the {limit} MB limit",
   "import.warnScannedPdf":
     "No text extracted from page 1; it may be a scanned document (images only)",
+  "import.errorScannedPdf":
+    "This is a scanned PDF ({pages} pages) with no text layer, so no outline can be generated. Run OCR first, or provide a Word / Markdown version.",
   "import.warnNoSections":
     "No section structure detected; the full text will be used",
 

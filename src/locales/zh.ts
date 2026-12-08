@@ -109,6 +109,9 @@ export const zh: Record<TranslationKey, string> = {
   "settings.exportDiagnosticsFailed": "导出诊断信息失败：{message}",
   "settings.installingUpdate": "正在下载 {percent}%",
   "settings.updateInstalled": "更新已安装，重启应用后生效",
+  "settings.updateFoundTitle": "发现新版本 {version}",
+  "settings.updateFoundMessage":
+    "可在「设置 → 通用 → 关于与更新」安装，安装完成后需重启应用。",
   "settings.updateUnsupported": "自动更新仅在桌面端可用",
   "settings.updateFailed": "检查更新失败：{message}",
 
@@ -127,6 +130,10 @@ export const zh: Record<TranslationKey, string> = {
   "home.stepExportDesc": "预览满意后，点击「导出 PPT」下载 .pptx 文件",
   "home.apiKeyHint":
     "💡 开箱即用：内置端侧小模型无需任何 API Key，首次生成时自动下载模型即可。想用更强的模型可去设置页接入外部大模型。",
+  "home.firstRunReady":
+    "✅ 端侧模型已就绪（{model}），可直接生成，全程无需联网。",
+  "home.firstRunDownload":
+    "📥 首次生成前需下载端侧模型 {model}（{size}），下载完成后可完全离线使用。推理在本机 CPU 上跑，一份 10 页的 PPT 通常要几分钟到十几分钟，机器性能影响很大。",
   "home.deleteProject": "删除项目",
   "home.deleteProjectConfirm": "确定要删除这个项目吗？此操作不可撤销。",
   "home.importProject": "导入项目 JSON",
@@ -237,6 +244,7 @@ export const zh: Record<TranslationKey, string> = {
   "editor.statusFailed": "失败",
   "editor.statusSucceeded": "完成",
   "editor.copyError": "复制错误",
+  "editor.retryJob": "用相同参数重跑这个任务",
   "editor.expandOutline": "展开大纲",
   "preview.textContent": "文字",
   "preview.fontSize": "字号 (px)",
@@ -309,6 +317,8 @@ export const zh: Record<TranslationKey, string> = {
   "chat.copyMessage": "复制消息",
   "chat.highRisk": "高风险操作",
   "chat.thinking": "思考中…",
+  "chat.generatingPlanning": "正在规划页面结构… 已用 {elapsed}",
+  "chat.generatingProgress": "已生成 {done}/{total} 页 · 已用 {elapsed}",
   "chat.liveOutput": "本地模型实时输出",
   "chat.suggestionAiIndustry": "生成一份关于AI行业的PPT",
   "chat.suggestionQ3Report": "Q3业务汇报",
@@ -435,6 +445,16 @@ export const zh: Record<TranslationKey, string> = {
   "inspector.subtitle": "副标题",
   "inspector.layout": "布局",
   "inspector.body": "正文",
+  "inspector.bulletAdd": "添加要点",
+  "inspector.bulletAddSibling": "在下方插入要点",
+  "inspector.bulletAddChild": "添加子要点",
+  "inspector.bulletIndent": "缩进（降一级）",
+  "inspector.bulletOutdent": "升级（提一级）",
+  "inspector.bulletDelete": "删除要点",
+  "inspector.bulletPlaceholder": "要点内容",
+  "inspector.bulletText": "第 {n} 条要点",
+  "inspector.bulletsHint":
+    "ℹ️ 修改要点后该页会被标记为「已过期」，需点「重画本页」才会反映到画面与导出的 PPT。",
   "inspector.bullets": "要点（{count}条）",
   "inspector.chartBar": "柱状图",
   "inspector.chartPie": "饼图",
@@ -601,6 +621,8 @@ export const zh: Record<TranslationKey, string> = {
   "quality.deck.missingCover": "第一页不是封面布局或标题为空",
   "quality.deck.missingClosing": "最后一页不是结尾布局",
   "quality.deck.emptyTitle": "第 {page} 页标题为空",
+  "quality.deck.fallbackRender":
+    "第 {page} 页没有设计真相 SVG，已回退到兼容渲染：{detail}。重画该页可恢复为可编辑的原生导出。",
   "quality.deck.duplicateTitle": "标题「{title}」与其他页面重复",
   "quality.deck.tooManyBullets":
     "页面「{title}」一级要点超过 7 条（共 {count} 条）",
@@ -710,8 +732,14 @@ export const zh: Record<TranslationKey, string> = {
   "patch.changesSplit": "拆分 {count} 处",
   "patch.changesMerge": "合并 {count} 处",
   "patch.operationsCount": "{count} 个操作",
+  "chat.patchRecompute": "基于当前版本重算",
+  "chat.patchRecomputeJob": "重算修改建议",
+  "chat.patchRecomputeUnavailable":
+    "无法重算：找不到这条建议对应的原始请求，或当前没有可编辑的项目。",
+  "chat.patchStaleHint":
+    "这条建议基于旧版本生成，直接应用可能覆盖你刚才的修改。",
   "chat.patchStaleBlock":
-    "⚠️ 生成该建议后项目已被手动修改。为避免覆盖你的编辑，这批包含整页覆盖的建议已停止应用；请重新发送修改需求。",
+    "⚠️ 生成该建议后项目已被手动修改。为避免覆盖你的编辑，这批包含整页覆盖的建议暂未应用——请改用「基于当前版本重算」。",
   "patch.noChanges": "没有修改。",
   "patch.applied.setTitle": "将标题改为「{title}」",
   "patch.applied.insertSlide": "在第 {position} 页后插入「{title}」",
@@ -748,6 +776,8 @@ export const zh: Record<TranslationKey, string> = {
   "import.warnPdfTooLarge": "PDF 文件过大（{size} MB），超过 {limit} MB 上限",
   "import.warnDocxTooLarge": "Word 文件过大（{size} MB），超过 {limit} MB 上限",
   "import.warnScannedPdf": "第 1 页未抽取到文本，可能是扫描件（仅图片）",
+  "import.errorScannedPdf":
+    "这是一份扫描版 PDF（共 {pages} 页），抽不到任何文字层，无法生成大纲。请先用 OCR 转成文字，或改提供 Word / Markdown 版本。",
   "import.warnNoSections": "未识别出章节结构，将按全文生成",
 
   // ---- LLM 适配层错误 ----
