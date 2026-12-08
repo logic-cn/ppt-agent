@@ -155,3 +155,65 @@ describe("parseStoredDeck 保留 X1 SVG 设计真相（端到端）", () => {
     expect(result.data?.entranceAnimation).toBe(true);
   });
 });
+
+/**
+ * 三层要点必须能完整往返。
+ *
+ * 嵌套要点编辑器允许最深 3 层（MAX_BULLET_DEPTH = 2），而存储层的 zod schema
+ * 曾只把 children 声明到第二层。zod 默认剥离未声明的键，于是第三层要点
+ * 在重新加载时被静默丢弃——用户看到的是「存盘后子要点消失」。
+ * DECK_SCHEMA_COVERS_MODEL 只比顶层键，抓不到这类深层结构缺口。
+ */
+describe("parseStoredDeck 保留嵌套要点层级", () => {
+  it("三层层级在存盘往返后完整保留", () => {
+    const stored = {
+      id: "deck-nested",
+      version: 2,
+      title: "嵌套测试",
+      design: {
+        mode: "briefing",
+        visualStyle: "soft-rounded",
+        palette: "business-blue",
+      },
+      slides: [
+        {
+          id: "s1",
+          layout: "content",
+          title: "正文",
+          bullets: [
+            {
+              id: "b1",
+              text: "第一层",
+              level: 0,
+              children: [
+                {
+                  id: "b1-1",
+                  text: "第二层",
+                  level: 1,
+                  children: [
+                    { id: "b1-1-1", text: "第三层", level: 2 },
+                    { id: "b1-1-2", text: "第三层之二", level: 2 },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+
+    const result = parseStoredDeck(JSON.stringify(stored));
+
+    expect(result.success).toBe(true);
+    const bullets = result.data?.slides[0].bullets;
+    expect(bullets).toHaveLength(1);
+    const child = bullets?.[0].children?.[0];
+    // 关键断言：第三层不能丢
+    expect(child?.children?.map((c) => c.text)).toEqual([
+      "第三层",
+      "第三层之二",
+    ]);
+  });
+});

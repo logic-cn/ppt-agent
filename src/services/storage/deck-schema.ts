@@ -3,7 +3,7 @@ import { NARRATIVE_MODE_IDS, VISUAL_STYLE_IDS } from "@/types/design";
 import { SLIDE_LAYOUTS } from "@/types/layouts";
 import { PLAN_CHART_TYPES } from "@/types/chart";
 import { IMAGE_SOURCES } from "@/types/deck";
-import type { Deck, Slide } from "@/types/deck";
+import type { Deck, Slide, BulletNode } from "@/types/deck";
 
 export const CURRENT_DECK_VERSION = 2;
 
@@ -17,20 +17,23 @@ const designSchema = z.object({
   visualStyleBehavior: z.string().optional(),
 });
 
-const bulletNodeSchema = z.object({
-  id: z.string(),
-  text: z.string(),
-  level: z.union([z.literal(0), z.literal(1), z.literal(2)]),
-  children: z
-    .array(
-      z.object({
-        id: z.string(),
-        text: z.string(),
-        level: z.union([z.literal(1), z.literal(2)]),
-      }),
-    )
-    .optional(),
-});
+/**
+ * 要点节点。必须递归：`BulletNode.children` 在任意深度都是 BulletNode[]。
+ *
+ * 曾因只把 children 声明到第二层（子项写成 {id,text,level} 而不带 children）
+ * 而造成真实数据丢失：zod 默认剥离未声明的键，而 parseStoredDeck 返回的是
+ * 剥离后的 result.data，于是第三层要点在重新加载时静默消失。
+ * 而 DECK_SCHEMA_COVERS_MODEL 只比顶层键，typecheck 根本抓不到这类深层缺口，
+ * 只能靠 storage.migration.test.ts 里的三层层级往返用例守住。
+ */
+const bulletNodeSchema: z.ZodType<BulletNode> = z.lazy(() =>
+  z.object({
+    id: z.string(),
+    text: z.string(),
+    level: z.union([z.literal(0), z.literal(1), z.literal(2)]),
+    children: z.array(bulletNodeSchema).optional(),
+  }),
+);
 
 const slideContentItemSchema = z.object({
   id: z.string(),
