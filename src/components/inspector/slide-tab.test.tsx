@@ -141,12 +141,17 @@ describe("SlideTab", () => {
     expect(screen.getByDisplayValue("第二页")).toBeTruthy();
   });
 
-  it("仅在有 bullets 时展示要点列表", () => {
+  it("要点区始终渲染，无要点时给「添加要点」入口", () => {
     const onUpdate = vi.fn();
     const { rerender } = render(
       <SlideTab slide={makeSlide({ bullets: [] })} onUpdate={onUpdate} />,
     );
-    expect(screen.queryByText(/要点/)).toBeNull();
+    // 计数标题仍展示（0 条），且能直接新增——否则空要点页永远无法手工建结构
+    expect(screen.getByText(/要点（0条）/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "添加要点" }));
+    expect(onUpdate).toHaveBeenCalledWith({
+      bullets: [expect.objectContaining({ text: "", level: 0 })],
+    });
 
     rerender(
       <SlideTab
@@ -160,8 +165,8 @@ describe("SlideTab", () => {
       />,
     );
     expect(screen.getByText(/要点（2条）/)).toBeTruthy();
-    expect(screen.getByText("第一条")).toBeTruthy();
-    expect(screen.getByText("第二条")).toBeTruthy();
+    expect(screen.getByDisplayValue("第一条")).toBeTruthy();
+    expect(screen.getByDisplayValue("第二条")).toBeTruthy();
   });
 
   it("卸载时清理未触发的防抖定时器，不再提交", () => {

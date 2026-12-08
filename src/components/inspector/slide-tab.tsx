@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import type { Slide, SlideLayout } from "@/types/deck";
 import { useT } from "@/hooks/use-page-t";
 import type { TranslationKey } from "@/services/i18n";
+import { BulletsEditor } from "@/components/inspector/bullets-editor";
 
 const LAYOUT_OPTIONS: { value: SlideLayout; label: TranslationKey }[] = [
   { value: "cover", label: "inspector.layoutCover" },
@@ -161,24 +162,17 @@ export function SlideTab({ slide, onUpdate }: Props) {
         />
       </div>
 
-      {slide.bullets && slide.bullets.length > 0 && (
-        <div>
-          <label className="mb-1 block text-xs text-text-muted">
-            {t("inspector.bullets", { count: slide.bullets.length })}
-          </label>
-          <div className="space-y-1">
-            {slide.bullets.map((b, i) => (
-              <div
-                key={b.id}
-                className="rounded-lg bg-bg-surface px-3 py-1.5 text-xs text-text-secondary"
-              >
-                <span className="mr-1 text-text-muted">{i + 1}.</span>
-                {b.text}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* 嵌套要点编辑：此前只能只读展示，BulletNode.children 无处可增删改。
+          无要点时也渲染：给「添加要点」一个入口，否则永远无法手工建结构。 */}
+      <div>
+        <label className="mb-1 block text-xs text-text-muted">
+          {t("inspector.bullets", { count: slide.bullets?.length ?? 0 })}
+        </label>
+        <BulletsEditor
+          bullets={slide.bullets ?? []}
+          onChange={(bullets) => onUpdate({ bullets })}
+        />
+      </div>
     </div>
   );
 }
