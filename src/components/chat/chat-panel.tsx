@@ -54,6 +54,7 @@ import { getPresetDisplay } from "@/presets/display";
 import { DEFAULT_DESIGN } from "@/types/design";
 import { QualityReport } from "@/components/quality-report";
 import { useT } from "@/hooks/use-page-t";
+import { useGenerationProgress } from "@/hooks/use-generation-progress";
 
 interface Message {
   id: string;
@@ -65,6 +66,11 @@ interface Message {
   error?: boolean;
   /** 生成建议时的 deck.updatedAt：应用前校验 deck 是否已被手动修改 */
   patchBaseUpdatedAt?: number;
+  /**
+   * 产生这批建议的用户原话。
+   * 建议过期时需要拿它重新跑一次生成，否则用户只能重述需求。
+   */
+  patchRequest?: string;
 }
 
 export function ChatPanel() {
@@ -88,6 +94,8 @@ export function ChatPanel() {
   const [genOptions, setGenOptions] = useState<GenerationOptions>({});
   const qualityReport = useQualityStore((s) => s.report);
   const addToast = useToastStore((s) => s.add);
+  // 逐页生成进度 + 已用时长（端侧模型一份 10 页 deck 要 10–15 分钟）
+  const generationProgress = useGenerationProgress();
 
   const copyMessage = async (id: string, content: string) => {
     try {
@@ -101,6 +109,8 @@ export function ChatPanel() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const replaceSlides = useDeckStore((s) => s.replaceSlides);
+  // 建议新鲜度需要随 deck 变动重算，不能只读一次快照
+  const deckUpdatedAt = useDeckStore((s) => s.deck?.updatedAt);
   const addSlide = useDeckStore((s) => s.addSlide);
   const setTitle = useDeckStore((s) => s.setTitle);
 
@@ -126,6 +136,7 @@ export function ChatPanel() {
       destructive?: boolean,
       error?: boolean,
       patchBaseUpdatedAt?: number,
+      patchRequest?: string,
     ) => {
       setMessages((prev) => [
         ...prev,
@@ -138,6 +149,7 @@ export function ChatPanel() {
           destructive,
           error,
           patchBaseUpdatedAt,
+          patchRequest,
         },
       ]);
     },
@@ -150,6 +162,80 @@ export function ChatPanel() {
       prev.map((m) => (m.id === msgId ? { ...m, patches: undefined } : m)),
     );
   }, []);
+
+  /**
+   * 基于当前 deck 重算修改建议。
+   *
+   * 此前建议一旦过期（用户在等 AI 时手改了一页）按钮就被销毁，用户只能
+   * 重述需求。这里用消息上记的用户原话重跑一次生成，并就地替换这条建议。
+   */
+  const recomputePatches = useCallback(
+    async (msg: Message) => {
+      const request = msg.patchRequest;
+      if (!request || !useDeckStore.getState().deck) {
+        addMessage("assistant", t("chat.patchRecomputeUnavailable"));
+        return;
+      }
+      const result = await runJob(
+        {
+          type: "deck.patch",
+          title: t("chat.patchRecomputeJob"),
+          canCancel: true,
+        },
+        async (job) => {
+          const current = useDeckStore.getState().deck;
+          if (!current) return null;
+          const patches = await generateDeckPatches({
+            deck: current,
+            userRequest: request,
+            signal: job.signal,
+          });
+          return { patches, baseUpdatedAt: current.updatedAt };
+        },
+      ).catch(() => null);
+
+      if (!result) return;
+      if (!result.patches || result.patches.length === 0) {
+        // 当前版本下已经没有需要改的了：收掉过期建议，不让用户白点
+        dismissPatches(msg.id);
+        addMessage("assistant", t("chat.noChangesNeeded"));
+        return;
+      }
+      const summary = summarizePatches(result.patches);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? {
+                ...m,
+                patches: result.patches,
+                patchBaseUpdatedAt: result.baseUpdatedAt,
+                summary: summary.title,
+                destructive: result.patches.some((p) =>
+                  DESTRUCTIVE_OPS.has(p.op),
+                ),
+              }
+            : m,
+        ),
+      );
+    },
+    [addMessage, dismissPatches, t],
+  );
+
+  /**
+   * 建议是否已过期到不能直接应用：生成后 deck 被改过，
+   * 且这批 patch 含整页覆盖（update/replace）——应用它会静默吞掉用户编辑。
+   * 与 applyPatches 里的守卫同一口径，UI 据此把「应用」换成「重算」。
+   */
+  const patchBlocked = useCallback(
+    (msg: Message): boolean => {
+      if (msg.patchBaseUpdatedAt === undefined) return false;
+      if (deckUpdatedAt === msg.patchBaseUpdatedAt) return false;
+      return (msg.patches ?? []).some(
+        (p) => p.op === "update_slide" || p.op === "replace_slide",
+      );
+    },
+    [deckUpdatedAt],
+  );
 
   const applyPatches = useCallback(
     (msg: Message) => {
@@ -164,8 +250,8 @@ export function ChatPanel() {
         (p) => p.op === "update_slide" || p.op === "replace_slide",
       );
       if (stale && overwriting) {
+        // 不再销毁建议：保留按钮，让用户改用「基于当前版本重算」
         addMessage("assistant", t("chat.patchStaleBlock"));
-        dismissPatches(msg.id);
         return;
       }
       try {
@@ -437,6 +523,9 @@ export function ChatPanel() {
                     );
                   }
                 }
+                // 计时从规划阶段就开始：pagePlan 本身就可能要一两分钟，
+                // 若等到页数可知才起算，用户会以为界面卡住了
+                useGenerationFollowStore.getState().startGeneration();
                 const newDeck = await buildDeckSvgs(
                   targetDeck,
                   deck?.design ?? DEFAULT_DESIGN,
@@ -454,6 +543,10 @@ export function ChatPanel() {
                     // 之后每页 SVG 就绪时静默填充，编辑器预览随生成逐步呈现
                     onPlanReady: (pages) => {
                       if (job.signal.aborted) return;
+                      // 总页数到规划完成才可知，补报后进度文案才具体到「N/M 页」
+                      useGenerationFollowStore
+                        .getState()
+                        .reportProgress(0, pages.length);
                       useGenerationFollowStore.getState().setGeneratingIndex(0);
                       replaceSlides(
                         pages.map((p, i) => ({
@@ -469,6 +562,16 @@ export function ChatPanel() {
                       useGenerationFollowStore.getState().setPartialText("");
                       useGenerationFollowStore.getState().setGeneratingIndex(i);
                       useDeckStore.getState().updateSlideSvgLive(i, svg);
+                    },
+                    // 逐页进度：同时驱动聊天区文案与任务面板百分比。
+                    // 引擎侧 onProgress 早已存在，此前没有任何生产调用方传它，
+                    // 于是 10 分钟的生成过程对用户完全不可见。
+                    onProgress: (done, total) => {
+                      if (job.signal.aborted) return;
+                      useGenerationFollowStore
+                        .getState()
+                        .reportProgress(done, total);
+                      job.update({ progress: total > 0 ? done / total : 0 });
                     },
                     // P0-7：单页失败不再中断整份 deck。失败页用 Toast 单独
                     // 提示页码（聊天面板是主生成路径，用户需要知道具体哪页
@@ -649,6 +752,7 @@ export function ChatPanel() {
                 hasDestructive,
                 undefined,
                 result.baseUpdatedAt,
+                text,
               );
             }
           } catch (e) {
@@ -677,8 +781,7 @@ export function ChatPanel() {
         setLoading(false);
         submittingRef.current = false;
         runningJobIdRef.current = null;
-        useGenerationFollowStore.getState().setPartialText("");
-        useGenerationFollowStore.getState().setGeneratingIndex(null);
+        useGenerationFollowStore.getState().endGeneration();
       }
     },
     [
@@ -838,26 +941,44 @@ export function ChatPanel() {
 
               {/* Patch 确认按钮 */}
               {msg.patches && msg.patches.length > 0 && (
-                <div className="mt-3 flex items-center gap-2 border-t border-border pt-2">
-                  {msg.destructive && (
-                    <div className="flex items-center gap-1 text-xs text-warning">
-                      <AlertTriangle className="h-3 w-3" />
-                      {t("chat.highRisk")}
-                    </div>
+                <div className="mt-3 border-t border-border pt-2">
+                  {patchBlocked(msg) && (
+                    <p className="mb-2 flex items-start gap-1 text-xs text-warning">
+                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                      {t("chat.patchStaleHint")}
+                    </p>
                   )}
-                  <div className="flex-1" />
-                  <button
-                    onClick={() => applyPatches(msg)}
-                    className="rounded-lg bg-gradient-to-r from-ai to-ai-hover px-3 py-1 text-xs font-medium text-on-ai transition-opacity hover:opacity-90 shadow-sm shadow-ai/20"
-                  >
-                    {t("chat.apply")}
-                  </button>
-                  <button
-                    onClick={() => dismissPatches(msg.id)}
-                    className="rounded-md border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary"
-                  >
-                    {t("common.cancel")}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {msg.destructive && (
+                      <div className="flex items-center gap-1 text-xs text-warning">
+                        <AlertTriangle className="h-3 w-3" />
+                        {t("chat.highRisk")}
+                      </div>
+                    )}
+                    <div className="flex-1" />
+                    {patchBlocked(msg) ? (
+                      <button
+                        onClick={() => void recomputePatches(msg)}
+                        className="flex items-center gap-1 rounded-lg bg-gradient-to-r from-ai to-ai-hover px-3 py-1 text-xs font-medium text-on-ai transition-opacity hover:opacity-90 shadow-sm shadow-ai/20"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        {t("chat.patchRecompute")}
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => applyPatches(msg)}
+                        className="rounded-lg bg-gradient-to-r from-ai to-ai-hover px-3 py-1 text-xs font-medium text-on-ai transition-opacity hover:opacity-90 shadow-sm shadow-ai/20"
+                      >
+                        {t("chat.apply")}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => dismissPatches(msg.id)}
+                      className="rounded-md border border-border px-3 py-1 text-xs text-text-muted transition-colors hover:bg-bg-hover hover:text-text-primary"
+                    >
+                      {t("common.cancel")}
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -879,7 +1000,7 @@ export function ChatPanel() {
               role="status"
             >
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              {t("chat.thinking")}
+              {generationProgress}
             </div>
           )}
           <div ref={messagesEndRef} />
@@ -892,7 +1013,7 @@ export function ChatPanel() {
       {/* 生成阶段的读屏播报（视觉隐藏）：assistantMessage 是长文本，
           不适合做 assertive；这里只播报「阶段变化」，并经 500ms 节流，
           避免逐 token 更新把读屏刷屏。 */}
-      <GenerationAnnouncer announce={loading ? t("chat.thinking") : ""} />
+      <GenerationAnnouncer announce={loading ? generationProgress : ""} />
 
       {/* 本地模型门控卡片（下载/取消/换档位/改用外部模型） */}
       <LocalModelGateCard />
